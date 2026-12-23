@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer minimalist radial spectrum bars -->
+    <path android:strokeColor="#C2C9FF" android:strokeWidth="3.5" android:strokeLineCap="round"
+        android:pathData="M54,24 L54,32 M54,76 L54,84 M24,54 L32,54 M76,54 L84,54" />
+    <path android:strokeColor="#89B4FA" android:strokeWidth="3.2" android:strokeLineCap="round"
+        android:pathData="M33,33 L39,39 M69,69 L75,75 M75,33 L69,39 M39,69 L33,75" />
+    <path android:strokeColor="#E2B6FF" android:strokeWidth="2.8" android:strokeLineCap="round"
+        android:pathData="M42,27 L45,33 M66,27 L63,33 M27,42 L33,45 M81,42 L75,45 M27,66 L33,63 M81,66 L75,63 M42,81 L45,75 M66,81 L63,75" />
+    <!-- Glowing center circle -->
+    <path
+        android:strokeColor="#C2C9FF"
+        android:strokeWidth="2.8"
+        android:fillColor="#2D3559"
+        android:pathData="M54,54m-15,0a15,15 0,1 1,30 0a15,15 0,1 1,-30 0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M50,47.5 L61.5,54 L50,60.5 Z" />
+</vector>
