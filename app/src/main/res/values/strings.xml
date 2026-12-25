@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Zenvu</string>
+    <string name="app_tagline">Estúdio de visualizers GPU em tempo real</string>
+    <string name="gpu_badge">GLES 3.0</string>
+    <string name="new_project_kicker">ESTÚDIO CRIATIVO</string>
+    <string name="new_project_title">Seu som em movimento.</string>
+    <string name="new_project_desc">Timeline estilo CapCut, shaders OpenGL ES 3.0 e exportação MP4 na galeria.</string>
+    <string name="action_create_project">Novo projeto</string>
+    <string name="action_beat_demo">Beat Demo 124 BPM</string>
+    <string name="action_export">Exportar</string>
+    <string name="action_exporting">Exportando</string>
+    <string name="section_projects">Seus projetos</string>
+    <string name="empty_projects_title">Nenhum projeto ainda</string>
+    <string name="empty_projects_desc">Escolha uma música ou inicie o Beat Demo para criar seu visualizer.</string>
+    <string name="empty_projects_cta">Criar o primeiro</string>
+    <string name="settings_title">Configurações</string>
+    <string name="profile_title">Perfil</string>
+    <string name="export_title">Exportar vídeo</string>
+    <string name="exporting_title">Exportando vídeo</string>
+    <string name="audio_picker_title">Escolha um áudio</string>
+    <string name="effect_library_title">Biblioteca de efeitos</string>
+</resources>
