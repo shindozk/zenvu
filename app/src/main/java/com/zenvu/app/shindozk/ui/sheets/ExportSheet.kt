@@ -51,19 +51,19 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import com.zenvu.app.shindozk.R
 import com.zenvu.app.shindozk.data.Config
 import com.zenvu.app.shindozk.export.ExportEstimator
 import com.zenvu.app.shindozk.export.ExportProgressSnapshot
 import com.zenvu.app.shindozk.export.ExportRunState
+import com.zenvu.app.shindozk.ui.theme.LocalStudioStrings
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -85,6 +85,7 @@ fun ExportSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val s = LocalStudioStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val spanMs = remember(durationMs, trimStartMs, trimEndMs) {
@@ -126,11 +127,20 @@ fun ExportSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f),
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        )
+                    )
+                )
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -138,7 +148,7 @@ fun ExportSheet(
             when (exportSnapshot.state) {
                 ExportRunState.RUNNING -> {
                     Text(
-                        text = stringResource(R.string.exporting_title),
+                        text = s.exportingTitle,
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -157,7 +167,7 @@ fun ExportSheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = exportSnapshot.status.ifBlank { "Renderizando…" },
+                                    text = exportSnapshot.status.ifBlank { s.renderingStatus },
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -182,9 +192,9 @@ fun ExportSheet(
                             } else 0L
                             val etaText = if (exportSnapshot.percent in 6..98 && elapsed > 1200L) {
                                 val rem = ((elapsed / exportSnapshot.percent.toFloat()) * (100 - exportSnapshot.percent)).roundToLong()
-                                "Decorrido: ${ExportEstimator.formatDuration(elapsed)} · Restante: ~${ExportEstimator.formatDuration(rem)}"
+                                "${s.elapsedLabel}: ${ExportEstimator.formatDuration(elapsed)} · ${s.remainingLabel}: ~${ExportEstimator.formatDuration(rem)}"
                             } else {
-                                "Decorrido: ${ExportEstimator.formatDuration(elapsed)} · OpenGL ES 3.0…"
+                                "${s.elapsedLabel}: ${ExportEstimator.formatDuration(elapsed)} · OpenGL ES 3.0…"
                             }
                             Text(
                                 text = etaText,
@@ -203,7 +213,7 @@ fun ExportSheet(
                     ) {
                         Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Cancelar exportação")
+                        Text(s.cancelExport)
                     }
                 }
 
@@ -220,7 +230,7 @@ fun ExportSheet(
                         )
                         Column {
                             Text(
-                                text = "Vídeo salvo na Galeria",
+                                text = s.videoSavedGallery,
                                 style = MaterialTheme.typography.headlineSmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -244,7 +254,7 @@ fun ExportSheet(
                                         putExtra(Intent.EXTRA_STREAM, exportSnapshot.uri)
                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     }
-                                    context.startActivity(Intent.createChooser(share, "Compartilhar vídeo"))
+                                    context.startActivity(Intent.createChooser(share, s.shareChooserTitle))
                                 },
                                 modifier = Modifier
                                     .weight(1f)
@@ -253,7 +263,7 @@ fun ExportSheet(
                             ) {
                                 Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("Compartilhar")
+                                Text(s.shareVideo)
                             }
                         }
                         OutlinedButton(
@@ -266,7 +276,7 @@ fun ExportSheet(
                                 .height(48.dp)
                                 .testTag("export_done_button")
                         ) {
-                            Text("Concluir")
+                            Text(s.done)
                         }
                     }
                 }
@@ -284,7 +294,7 @@ fun ExportSheet(
                         )
                         Column {
                             Text(
-                                text = "Não foi possível exportar",
+                                text = s.exportFailed,
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -305,7 +315,7 @@ fun ExportSheet(
                                 .weight(1f)
                                 .height(48.dp)
                         ) {
-                            Text("Tentar novamente")
+                            Text(s.tryAgain)
                         }
                         OutlinedButton(
                             onClick = {
@@ -316,7 +326,7 @@ fun ExportSheet(
                                 .weight(1f)
                                 .height(48.dp)
                         ) {
-                            Text("Fechar")
+                            Text(s.close)
                         }
                     }
                 }
@@ -338,17 +348,21 @@ fun ExportSheet(
                             if (previewSnapshot != null && !previewSnapshot.isRecycled) {
                                 Image(
                                     bitmap = previewSnapshot.asImageBitmap(),
-                                    contentDescription = "Prévia da exportação",
+                                    contentDescription = s.exportTitle,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.matchParentSize()
                                 )
                             } else {
-                                Icon(Icons.Rounded.MovieCreation, contentDescription = null)
+                                Icon(
+                                    Icons.Rounded.MovieCreation,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.export_title),
+                                text = s.exportTitle,
                                 style = MaterialTheme.typography.headlineSmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -361,7 +375,7 @@ fun ExportSheet(
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Resolução", style = MaterialTheme.typography.labelLarge)
+                        Text(s.resolution, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(
                                 selected = !config.export1080p,
@@ -377,7 +391,7 @@ fun ExportSheet(
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Taxa de quadros", style = MaterialTheme.typography.labelLarge)
+                        Text(s.frameRate, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(
                                 selected = config.exportFps != 60,
@@ -387,18 +401,18 @@ fun ExportSheet(
                             FilterChip(
                                 selected = config.exportFps == 60,
                                 onClick = { onUpdateExportConfig(config.export1080p, 60) },
-                                label = { Text("60 fps Fluido") }
+                                label = { Text(s.fluid60Fps) }
                             )
                         }
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Duração do corte", style = MaterialTheme.typography.labelLarge)
+                        Text(s.clipDuration, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(
                                 selected = capMs == 0L,
                                 onClick = { capMs = 0L },
-                                label = { Text("Completa (${ExportEstimator.formatDuration(spanMs)})") }
+                                label = { Text(s.fullDuration(ExportEstimator.formatDuration(spanMs))) }
                             )
                             FilterChip(
                                 selected = capMs == 30_000L,
@@ -431,7 +445,7 @@ fun ExportSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Tempo est.: ${ExportEstimator.formatDuration(etaMs)}",
+                                text = s.estTime(ExportEstimator.formatDuration(etaMs)),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -452,7 +466,7 @@ fun ExportSheet(
                     ) {
                         Icon(Icons.Rounded.MovieCreation, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Iniciar exportação MP4")
+                        Text(s.startMp4Export)
                     }
                 }
             }

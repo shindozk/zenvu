@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/zenvu_icon_fg_1798175981427"
+        android:drawable="@drawable/ic_launcher_logo"
         android:gravity="center" />
 </layer-list>

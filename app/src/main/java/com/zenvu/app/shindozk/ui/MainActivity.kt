@@ -15,6 +15,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.zenvu.app.shindozk.cloud.configureAppCheck
 import com.zenvu.app.shindozk.ui.screens.EditorScreen
 import com.zenvu.app.shindozk.ui.screens.HomeScreen
 import com.zenvu.app.shindozk.ui.screens.ProfileScreen
@@ -27,7 +28,7 @@ import kotlinx.serialization.Serializable
 object HomeRoute
 
 @Serializable
-data class EditorRoute(val projectId: String)
+data class EditorRoute(val projectId: String, val openAi: Boolean = false)
 
 @Serializable
 object SettingsRoute
@@ -48,6 +49,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         consumeIntent(intent)
 
@@ -56,9 +58,14 @@ class MainActivity : ComponentActivity() {
             val exportSnap by viewModel.exportSnapshot.collectAsStateWithLifecycle()
             val navController = rememberNavController()
 
+            LaunchedEffect(Unit) {
+                viewModel.attemptAutoSignIn(this@MainActivity)
+            }
+
             ZenvuTheme(
                 accentIndex = state.settings.accentIndex,
-                themeMode = state.settings.themeMode
+                themeMode = state.settings.themeMode,
+                languageCode = state.settings.language
             ) {
                 LaunchedEffect(deepLinkExport, deepLinkProjectId) {
                     if (deepLinkExport && deepLinkProjectId.isNotBlank()) {
@@ -66,7 +73,7 @@ class MainActivity : ComponentActivity() {
                         if (proj != null && state.currentProject?.id != proj.id) {
                             viewModel.openProject(proj)
                         }
-                        navController.navigate(EditorRoute(deepLinkProjectId)) {
+                        navController.navigate(EditorRoute(deepLinkProjectId, openAi = false)) {
                             launchSingleTop = true
                         }
                     }
@@ -79,13 +86,16 @@ class MainActivity : ComponentActivity() {
                     composable<HomeRoute> {
                         HomeScreen(
                             state = state,
-                            onCreateNew = { presetIdx, beatDemo ->
-                                val proj = viewModel.createNewProject(presetIdx, beatDemo)
-                                navController.navigate(EditorRoute(proj.id))
+                            onCreateNew = { beatDemo, openAiOnLaunch ->
+                                val proj = viewModel.createNewProject(
+                                    presetIndex = if (beatDemo) 0 else null,
+                                    startDemo = beatDemo
+                                )
+                                navController.navigate(EditorRoute(proj.id, openAi = openAiOnLaunch))
                             },
                             onOpenProject = { proj ->
                                 viewModel.openProject(proj)
-                                navController.navigate(EditorRoute(proj.id))
+                                navController.navigate(EditorRoute(proj.id, openAi = false))
                             },
                             onRenameProject = viewModel::renameProject,
                             onDuplicateProject = viewModel::duplicateProject,
@@ -109,6 +119,7 @@ class MainActivity : ComponentActivity() {
                             state = state,
                             exportSnapshot = exportSnap,
                             openExportOnLaunch = deepLinkExport,
+                            openAiOnLaunch = route.openAi,
                             onAttachGlView = viewModel::attachGlPreview,
                             onRefreshSnapshot = viewModel::refreshPreviewSnapshot,
                             onBackToHome = {
@@ -156,7 +167,12 @@ class MainActivity : ComponentActivity() {
                             onResetExportState = {
                                 deepLinkExport = false
                                 viewModel.resetExportState()
-                            }
+                            },
+                            onSendAiMessage = viewModel::sendAiMessage,
+                            onCancelAi = viewModel::cancelAiGeneration,
+                            onClearAiChat = viewModel::clearAiChat,
+                            onSaveAiProviderConfig = viewModel::saveAiProviderConfig,
+                            onFetchAiProviderModels = viewModel::fetchAiProviderModels
                         )
                     }
 
@@ -164,18 +180,36 @@ class MainActivity : ComponentActivity() {
                         SettingsScreen(
                             settings = state.settings,
                             gpuLabel = state.gpuLabel,
+                            aiPrefs = state.aiPrefs,
                             getCacheSizeBytes = viewModel::getCacheSizeBytes,
                             onClearCache = viewModel::clearAppCache,
                             onUpdateSettings = viewModel::updateSettings,
+                            onSaveAiProviderConfig = viewModel::saveAiProviderConfig,
+                            aiProviderModels = state.aiProviderModels,
+                            onFetchAiProviderModels = viewModel::fetchAiProviderModels,
                             onBack = { navController.popBackStack() }
                         )
                     }
 
                     composable<ProfileRoute> {
                         ProfileScreen(
-                            settings = state.settings,
-                            projectCount = state.projects.size,
-                            onUpdateSettings = viewModel::updateSettings,
+                            state = state,
+                            onSignInGoogle = viewModel::signInWithGoogle,
+                            onSignOut = viewModel::signOut,
+                            onSyncAllCloud = viewModel::syncAllProjectsToCloud,
+                            onRestoreCloudProject = { cloudProj ->
+                                val restored = viewModel.restoreCloudProject(cloudProj)
+                                viewModel.openProject(restored)
+                                navController.navigate(EditorRoute(restored.id, openAi = false))
+                            },
+                            onDeleteCloudProject = viewModel::deleteCloudProject,
+                            onSaveProfile = { name, bio ->
+                                viewModel.updateSettings {
+                                    it.copy(profileName = name, profileBio = bio)
+                                }
+                                viewModel.syncProfileToCloud(name, bio)
+                            },
+                            onClearAuthMessages = viewModel::clearAuthMessages,
                             onBack = { navController.popBackStack() }
                         )
                     }

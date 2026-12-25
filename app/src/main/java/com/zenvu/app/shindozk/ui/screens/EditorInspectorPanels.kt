@@ -66,6 +66,7 @@ import com.zenvu.app.shindozk.ui.components.ParticleMiniArt
 import com.zenvu.app.shindozk.ui.components.RatioMiniIcon
 import com.zenvu.app.shindozk.ui.components.StyleMiniArt
 import com.zenvu.app.shindozk.ui.components.formatMmSs
+import com.zenvu.app.shindozk.ui.theme.LocalStudioStrings
 import com.zenvu.app.shindozk.ui.viewmodel.ZenvuUiState
 import com.zenvu.app.shindozk.ui.viewmodel.ZenvuViewModel
 import kotlin.math.roundToInt
@@ -96,12 +97,13 @@ fun DockedInspectorDrawer(
     onClearLogo: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val titles = listOf("Áudio", "Visual & Cores", "Efeitos GPU", "Texto & Fonte", "Fundo & Capa", "Marca d'água", "Formato")
-    val title = titles.getOrElse(activeTool) { "Ajustes" }
+    val s = LocalStudioStrings.current
+    val title = s.dockTools.getOrElse(activeTool) { s.toolSettings }
 
     Surface(
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.96f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 4.dp,
         modifier = modifier
             .fillMaxWidth()
@@ -130,7 +132,11 @@ fun DockedInspectorDrawer(
                     onClick = onClose,
                     modifier = Modifier.testTag("close_inspector_button")
                 ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Fechar painel")
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = s.close,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
 
@@ -171,6 +177,7 @@ private fun AudioInspector(
     onTrimChange: (Long, Long) -> Unit,
     onUpdateConfig: (Boolean, (Config) -> Unit) -> Unit
 ) {
+    val s = LocalStudioStrings.current
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -186,7 +193,7 @@ private fun AudioInspector(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = state.trackTitle.ifBlank { "Sem áudio carregado" },
+                    text = state.trackTitle.ifBlank { s.noAudioLoaded },
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -194,9 +201,9 @@ private fun AudioInspector(
                     modifier = Modifier.weight(1f)
                 )
                 val badgeText = when {
-                    state.isDemo -> "Demo 124 BPM"
-                    state.hasAudio -> "Áudio local"
-                    else -> "Sem faixa"
+                    state.isDemo -> s.badgeDemo
+                    state.hasAudio -> s.badgeLocalAudio
+                    else -> s.badgeNoTrack
                 }
                 Box(
                     modifier = Modifier
@@ -214,9 +221,9 @@ private fun AudioInspector(
             }
             val spanTxt = if (state.durationMs > 0L) {
                 val endMs = if (state.trimEndMs > 0L) state.trimEndMs else state.durationMs
-                "Corte: ${formatMmSs(state.trimStartMs)} – ${formatMmSs(endMs)} · Cursor: ${formatMmSs(state.positionMs)}"
+                "${formatMmSs(state.trimStartMs)} – ${formatMmSs(endMs)} · ${formatMmSs(state.positionMs)}"
             } else {
-                "Selecione uma música ou inicie o Beat Demo"
+                s.audioTrimHint
             }
             Text(
                 text = spanTxt,
@@ -239,7 +246,7 @@ private fun AudioInspector(
         ) {
             Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Escolher áudio", maxLines = 1)
+            Text(s.chooseAudio, maxLines = 1)
         }
         FilledTonalButton(
             onClick = onUseBeatDemo,
@@ -269,7 +276,7 @@ private fun AudioInspector(
             ) {
                 Icon(Icons.Rounded.FirstPage, contentDescription = null, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Início aqui", maxLines = 1)
+                Text(s.startHere, maxLines = 1)
             }
             OutlinedButton(
                 onClick = { onTrimChange(state.trimStartMs, state.positionMs) },
@@ -280,13 +287,13 @@ private fun AudioInspector(
             ) {
                 Icon(Icons.Rounded.LastPage, contentDescription = null, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Fim aqui", maxLines = 1)
+                Text(s.endHere, maxLines = 1)
             }
         }
     }
 
     ToggleRow(
-        label = "Repetir faixa em loop",
+        label = s.loopTrack,
         checked = state.config.loopAudio,
         onCheckedChange = { v -> onUpdateConfig(true) { it.loopAudio = v } }
     )
@@ -301,6 +308,7 @@ private fun VisualInspector(
     onUpdateConfig: (Boolean, (Config) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
+    val s = LocalStudioStrings.current
     val primaryCol = Color(cfg.primaryColor)
     val secondaryCol = Color(cfg.secondaryColor)
 
@@ -317,7 +325,7 @@ private fun VisualInspector(
         ) {
             Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(17.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Aleatorizar", maxLines = 1)
+            Text(s.randomize, maxLines = 1)
         }
         OutlinedButton(
             onClick = onResetVisual,
@@ -328,16 +336,16 @@ private fun VisualInspector(
         ) {
             Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(17.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Resetar", maxLines = 1)
+            Text(s.reset, maxLines = 1)
         }
     }
 
-    Text("Presets rápidos", style = MaterialTheme.typography.labelLarge)
+    Text(s.quickPresets, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
     Row(
         modifier = Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        listOf("NCS Radial", "TrapNation", "ChillNation", "Órbita").forEachIndexed { idx, label ->
+        listOf("NCS Radial", "TrapNation", "ChillNation", "Orbit").forEachIndexed { idx, label ->
             FilterChip(
                 selected = false,
                 onClick = { onApplyPreset(idx) },
@@ -346,7 +354,7 @@ private fun VisualInspector(
         }
     }
 
-    Text("Estilo do visualizer", style = MaterialTheme.typography.labelLarge)
+    Text(s.visualizerStyle, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
     Row(
         modifier = Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -382,7 +390,7 @@ private fun VisualInspector(
                 Text(
                     text = name,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -390,7 +398,7 @@ private fun VisualInspector(
         }
     }
 
-    Text("Paleta de cores", style = MaterialTheme.typography.labelLarge)
+    Text(s.colorPalette, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
     Row(
         modifier = Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -433,35 +441,39 @@ private fun VisualInspector(
                         .clip(CircleShape)
                         .background(sCol)
                 )
-                Text(name, style = MaterialTheme.typography.labelMedium)
+                Text(
+                    name,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                )
             }
         }
     }
 
-    LabeledSlider("Sensibilidade", cfg.sensitivity, 0.4f..2.2f, "${(cfg.sensitivity * 100).roundToInt()}%") { v ->
+    LabeledSlider(s.sensitivity, cfg.sensitivity, 0.4f..2.2f, "${(cfg.sensitivity * 100).roundToInt()}%") { v ->
         onUpdateConfig(false) { it.sensitivity = v }
     }
-    LabeledSlider("Espessura das barras", cfg.barThickness, 0.4f..2.0f, "${(cfg.barThickness * 100).roundToInt()}%") { v ->
+    LabeledSlider(s.barThickness, cfg.barThickness, 0.4f..2.0f, "${(cfg.barThickness * 100).roundToInt()}%") { v ->
         onUpdateConfig(false) { it.barThickness = v }
     }
-    LabeledSlider("Suavização", cfg.smoothing, 0.1f..0.95f, "${(cfg.smoothing * 100).roundToInt()}%") { v ->
+    LabeledSlider(s.smoothing, cfg.smoothing, 0.1f..0.95f, "${(cfg.smoothing * 100).roundToInt()}%") { v ->
         onUpdateConfig(false) { it.smoothing = v }
     }
-    LabeledSlider("Escala", cfg.scale, 0.5f..1.6f, "${(cfg.scale * 100).roundToInt()}%") { v ->
+    LabeledSlider(s.scale, cfg.scale, 0.5f..1.6f, "${(cfg.scale * 100).roundToInt()}%") { v ->
         onUpdateConfig(false) { it.scale = v }
     }
-    LabeledSlider("Posição vertical", cfg.verticalOffset, -0.35f..0.35f, "${(cfg.verticalOffset * 100).roundToInt()}%") { v ->
+    LabeledSlider(s.verticalPos, cfg.verticalOffset, -0.35f..0.35f, "${(cfg.verticalOffset * 100).roundToInt()}%") { v ->
         onUpdateConfig(false) { it.verticalOffset = v }
     }
-    LabeledSlider("Rotação", cfg.rotationSpeed, 0f..1.5f, "${(cfg.rotationSpeed * 100).roundToInt()}%") { v ->
+    LabeledSlider(s.rotation, cfg.rotationSpeed, 0f..1.5f, "${(cfg.rotationSpeed * 100).roundToInt()}%") { v ->
         onUpdateConfig(false) { it.rotationSpeed = v }
     }
-    LabeledSlider("Quantidade de barras", cfg.barCount.toFloat(), 24f..96f, "${cfg.barCount}") { v ->
+    LabeledSlider(s.barCount, cfg.barCount.toFloat(), 24f..96f, "${cfg.barCount}") { v ->
         onUpdateConfig(false) { it.barCount = v.roundToInt() }
     }
-    ToggleRow("Brilho / Bloom GPU", cfg.glowEnabled) { v -> onUpdateConfig(true) { it.glowEnabled = v } }
+    ToggleRow(s.glowBloomGpu, cfg.glowEnabled) { v -> onUpdateConfig(true) { it.glowEnabled = v } }
     if (cfg.glowEnabled) {
-        LabeledSlider("Intensidade do brilho", cfg.glowStrength, 0.1f..1.5f, "${(cfg.glowStrength * 100).roundToInt()}%") { v ->
+        LabeledSlider(s.glowIntensity, cfg.glowStrength, 0.1f..1.5f, "${(cfg.glowStrength * 100).roundToInt()}%") { v ->
             onUpdateConfig(false) { it.glowStrength = v }
         }
     }
@@ -474,6 +486,7 @@ private fun EffectsInspector(
     onApplyEffectCombo: (Int) -> Unit,
     onUpdateConfig: (Boolean, (Config) -> Unit) -> Unit
 ) {
+    val s = LocalStudioStrings.current
     val cfg = state.config
     Button(
         onClick = onOpenEffectLibrary,
@@ -484,15 +497,15 @@ private fun EffectsInspector(
     ) {
         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
-        Text("Adicionar efeito na timeline (${state.effectClips.size})")
+        Text(s.addTimelineEffectCount(state.effectClips.size))
     }
 
-    Text("Combos de efeitos", style = MaterialTheme.typography.labelLarge)
+    Text(s.effectCombos, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
     Row(
         modifier = Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        listOf("Drop Intenso", "Clean Lo-Fi", "Glitch Club").forEachIndexed { idx, label ->
+        s.comboNames.forEachIndexed { idx, label ->
             FilterChip(
                 selected = false,
                 onClick = { onApplyEffectCombo(idx) },
@@ -502,8 +515,8 @@ private fun EffectsInspector(
         }
     }
 
-    Text("Sistema de partículas GPU", style = MaterialTheme.typography.labelLarge)
-    ToggleRow("Partículas ativas", cfg.particlesEnabled) { v -> onUpdateConfig(true) { it.particlesEnabled = v } }
+    Text(s.gpuParticleSystem, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+    ToggleRow(s.particlesEnabled, cfg.particlesEnabled) { v -> onUpdateConfig(true) { it.particlesEnabled = v } }
     if (cfg.particlesEnabled) {
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -537,49 +550,54 @@ private fun EffectsInspector(
                             .size(42.dp)
                             .clip(RoundedCornerShape(8.dp))
                     )
-                    Text(name, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    Text(
+                        name,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
                 }
             }
         }
-        LabeledSlider("Densidade", cfg.particleDensity, 0.2f..1.5f, "${(cfg.particleDensity * 100).roundToInt()}%") { v ->
+        LabeledSlider(s.density, cfg.particleDensity, 0.2f..1.5f, "${(cfg.particleDensity * 100).roundToInt()}%") { v ->
             onUpdateConfig(false) { it.particleDensity = v }
         }
-        LabeledSlider("Velocidade", cfg.particleSpeed, 0.3f..2.0f, "${(cfg.particleSpeed * 100).roundToInt()}%") { v ->
+        LabeledSlider(s.speed, cfg.particleSpeed, 0.3f..2.0f, "${(cfg.particleSpeed * 100).roundToInt()}%") { v ->
             onUpdateConfig(false) { it.particleSpeed = v }
         }
-        ToggleRow("Explosão na batida", cfg.particleBurst) { v -> onUpdateConfig(true) { it.particleBurst = v } }
+        ToggleRow(s.beatBurst, cfg.particleBurst) { v -> onUpdateConfig(true) { it.particleBurst = v } }
     }
 
-    Text("Reatividade GPU global", style = MaterialTheme.typography.labelLarge)
-    LabeledSlider("Sensibilidade da batida", cfg.beatSensitivity, 0.2f..1.4f, "${(cfg.beatSensitivity * 100).roundToInt()}%") { v ->
+    Text(s.globalGpuReactivity, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+    LabeledSlider(s.beatSensitivity, cfg.beatSensitivity, 0.2f..1.4f, "${(cfg.beatSensitivity * 100).roundToInt()}%") { v ->
         onUpdateConfig(false) { it.beatSensitivity = v }
     }
-    ToggleRow("Tremor no grave (Bass Shake)", cfg.bassShake) { v -> onUpdateConfig(true) { it.bassShake = v } }
+    ToggleRow(s.bassShake, cfg.bassShake) { v -> onUpdateConfig(true) { it.bassShake = v } }
     if (cfg.bassShake) {
-        LabeledSlider("Força do tremor", cfg.shakeStrength, 0.1f..1.5f, "${(cfg.shakeStrength * 100).roundToInt()}%") { v ->
+        LabeledSlider(s.shakeStrength, cfg.shakeStrength, 0.1f..1.5f, "${(cfg.shakeStrength * 100).roundToInt()}%") { v ->
             onUpdateConfig(false) { it.shakeStrength = v }
         }
     }
-    LabeledSlider("Punch de zoom", cfg.zoomPunch, 0f..1.5f, "${(cfg.zoomPunch * 100).roundToInt()}%") { v ->
+    LabeledSlider(s.zoomPunch, cfg.zoomPunch, 0f..1.5f, "${(cfg.zoomPunch * 100).roundToInt()}%") { v ->
         onUpdateConfig(false) { it.zoomPunch = v }
     }
-    ToggleRow("Aberração cromática RGB", cfg.chromaticEnabled) { v -> onUpdateConfig(true) { it.chromaticEnabled = v } }
+    ToggleRow(s.rgbChromatic, cfg.chromaticEnabled) { v -> onUpdateConfig(true) { it.chromaticEnabled = v } }
     if (cfg.chromaticEnabled) {
-        LabeledSlider("Intensidade RGB", cfg.chromaticStrength, 0.1f..1.5f, "${(cfg.chromaticStrength * 100).roundToInt()}%") { v ->
+        LabeledSlider(s.rgbIntensity, cfg.chromaticStrength, 0.1f..1.5f, "${(cfg.chromaticStrength * 100).roundToInt()}%") { v ->
             onUpdateConfig(false) { it.chromaticStrength = v }
         }
     }
-    ToggleRow("Ondas de choque (Shockwave)", cfg.shockwave) { v -> onUpdateConfig(true) { it.shockwave = v } }
+    ToggleRow(s.shockwaves, cfg.shockwave) { v -> onUpdateConfig(true) { it.shockwave = v } }
     if (cfg.shockwave) {
-        LabeledSlider("Força da onda", cfg.shockwaveStrength, 0.1f..1.5f, "${(cfg.shockwaveStrength * 100).roundToInt()}%") { v ->
+        LabeledSlider(s.waveStrength, cfg.shockwaveStrength, 0.1f..1.5f, "${(cfg.shockwaveStrength * 100).roundToInt()}%") { v ->
             onUpdateConfig(false) { it.shockwaveStrength = v }
         }
     }
-    ToggleRow("Pulso de cor na batida", cfg.colorOnBeat) { v -> onUpdateConfig(true) { it.colorOnBeat = v } }
-    ToggleRow("Flash na batida", cfg.beatFlash) { v -> onUpdateConfig(true) { it.beatFlash = v } }
-    ToggleRow("Granulado cinematográfico", cfg.grainEnabled) { v -> onUpdateConfig(true) { it.grainEnabled = v } }
+    ToggleRow(s.beatColorPulse, cfg.colorOnBeat) { v -> onUpdateConfig(true) { it.colorOnBeat = v } }
+    ToggleRow(s.beatFlash, cfg.beatFlash) { v -> onUpdateConfig(true) { it.beatFlash = v } }
+    ToggleRow(s.filmGrain, cfg.grainEnabled) { v -> onUpdateConfig(true) { it.grainEnabled = v } }
     if (cfg.grainEnabled) {
-        LabeledSlider("Intensidade do granulado", cfg.grainAmount, 0.05f..0.8f, "${(cfg.grainAmount * 100).roundToInt()}%") { v ->
+        LabeledSlider(s.grainIntensity, cfg.grainAmount, 0.05f..0.8f, "${(cfg.grainAmount * 100).roundToInt()}%") { v ->
             onUpdateConfig(false) { it.grainAmount = v }
         }
     }
@@ -590,14 +608,15 @@ private fun TextInspector(
     cfg: Config,
     onUpdateConfig: (Boolean, (Config) -> Unit) -> Unit
 ) {
-    ToggleRow("Exibir texto na tela", cfg.showText) { v -> onUpdateConfig(true) { it.showText = v } }
+    val s = LocalStudioStrings.current
+    ToggleRow(s.showTextOnScreen, cfg.showText) { v -> onUpdateConfig(true) { it.showText = v } }
     if (!cfg.showText) return
 
     OutlinedTextField(
         value = cfg.titleText,
         onValueChange = { v -> onUpdateConfig(false) { it.titleText = v } },
         singleLine = true,
-        label = { Text("Título") },
+        label = { Text(s.titleLabel) },
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -607,14 +626,14 @@ private fun TextInspector(
         value = cfg.artistText,
         onValueChange = { v -> onUpdateConfig(false) { it.artistText = v } },
         singleLine = true,
-        label = { Text("Subtítulo / Artista") },
+        label = { Text(s.subtitleArtistLabel) },
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("text_artist_input")
     )
 
-    Text("Posição", style = MaterialTheme.typography.labelLarge)
+    Text(s.positionLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Config.TEXT_POS_NAMES.forEachIndexed { idx, name ->
             FilterChip(
@@ -625,7 +644,7 @@ private fun TextInspector(
         }
     }
 
-    Text("Estilo de texto", style = MaterialTheme.typography.labelLarge)
+    Text(s.textStyleLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Config.TEXT_STYLE_NAMES.forEachIndexed { idx, name ->
             FilterChip(
@@ -636,7 +655,7 @@ private fun TextInspector(
         }
     }
 
-    Text("Fonte", style = MaterialTheme.typography.labelLarge)
+    Text(s.fontLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
     Row(
         modifier = Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -650,7 +669,7 @@ private fun TextInspector(
         }
     }
 
-    Text("Animação", style = MaterialTheme.typography.labelLarge)
+    Text(s.animationLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
     Row(
         modifier = Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -664,10 +683,10 @@ private fun TextInspector(
         }
     }
 
-    LabeledSlider("Tamanho do texto", cfg.textSize, 0.6f..1.6f, "${(cfg.textSize * 100).roundToInt()}%") { v ->
+    LabeledSlider(s.textSizeLabel, cfg.textSize, 0.6f..1.6f, "${(cfg.textSize * 100).roundToInt()}%") { v ->
         onUpdateConfig(false) { it.textSize = v }
     }
-    ToggleRow("Texto reage à batida", cfg.textBeat) { v -> onUpdateConfig(true) { it.textBeat = v } }
+    ToggleRow(s.textReactsToBeat, cfg.textBeat) { v -> onUpdateConfig(true) { it.textBeat = v } }
 }
 
 @Composable
@@ -680,6 +699,7 @@ private fun BackgroundInspector(
     onImportCenterCover: (Uri) -> Unit,
     onClearCenterCover: () -> Unit
 ) {
+    val s = LocalStudioStrings.current
     val pickBgImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onImportBgImage(uri)
     }
@@ -693,7 +713,7 @@ private fun BackgroundInspector(
         if (uri != null) onImportCenterCover(uri)
     }
 
-    Text("Mídia de fundo", style = MaterialTheme.typography.labelLarge)
+    Text(s.bgMediaLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -706,7 +726,7 @@ private fun BackgroundInspector(
         ) {
             Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
-            Text("Foto", maxLines = 1)
+            Text(s.photoLabel, maxLines = 1)
         }
         FilledTonalButton(
             onClick = { pickBgVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
@@ -716,7 +736,7 @@ private fun BackgroundInspector(
         ) {
             Icon(Icons.Rounded.Videocam, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
-            Text("Vídeo", maxLines = 1)
+            Text(s.videoLabel, maxLines = 1)
         }
         FilledTonalButton(
             onClick = { pickBgGif.launch(arrayOf("image/gif")) },
@@ -726,15 +746,15 @@ private fun BackgroundInspector(
         ) {
             Icon(Icons.Rounded.GifBox, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
-            Text("GIF", maxLines = 1)
+            Text(s.gifLabel, maxLines = 1)
         }
     }
 
     if (cfg.bgMediaPath.isNotBlank()) {
         val kindLabel = when (cfg.bgMediaKind) {
-            Config.BG_MEDIA_VIDEO -> "Vídeo ativo no fundo"
-            Config.BG_MEDIA_GIF -> "GIF animado ativo no fundo"
-            else -> "Foto ativa no fundo"
+            Config.BG_MEDIA_VIDEO -> s.activeVideoBg
+            Config.BG_MEDIA_GIF -> s.activeGifBg
+            else -> s.activePhotoBg
         }
         Surface(
             shape = RoundedCornerShape(12.dp),
@@ -754,7 +774,7 @@ private fun BackgroundInspector(
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
                 Text(
-                    text = "Ativo",
+                    text = s.active,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
@@ -762,7 +782,7 @@ private fun BackgroundInspector(
             }
         }
         if (cfg.bgMediaKind != Config.BG_MEDIA_NONE) {
-            ToggleRow("Repetir vídeo/GIF em loop", cfg.bgMediaLoop) { v ->
+            ToggleRow(s.loopVideoGif, cfg.bgMediaLoop) { v ->
                 onUpdateConfig(true) { it.bgMediaLoop = v }
             }
         }
@@ -774,25 +794,25 @@ private fun BackgroundInspector(
         ) {
             Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Remover mídia de fundo")
+            Text(s.removeBgMedia)
         }
     }
 
-    ToggleRow("Nebulosa animada", cfg.animatedBg) { v -> onUpdateConfig(true) { it.animatedBg = v } }
-    ToggleRow("Usar capa da música no fundo", cfg.useAlbumArtAsBg) { v -> onUpdateConfig(true) { it.useAlbumArtAsBg = v } }
-    ToggleRow("Zoom do fundo na batida", cfg.bgBeatZoom) { v -> onUpdateConfig(true) { it.bgBeatZoom = v } }
-    LabeledSlider("Desfoque do fundo", cfg.bgBlur, 0f..1f, "${(cfg.bgBlur * 100).roundToInt()}%") { v ->
+    ToggleRow(s.animatedNebula, cfg.animatedBg) { v -> onUpdateConfig(true) { it.animatedBg = v } }
+    ToggleRow(s.useAlbumArtBg, cfg.useAlbumArtAsBg) { v -> onUpdateConfig(true) { it.useAlbumArtAsBg = v } }
+    ToggleRow(s.bgBeatZoom, cfg.bgBeatZoom) { v -> onUpdateConfig(true) { it.bgBeatZoom = v } }
+    LabeledSlider(s.bgBlur, cfg.bgBlur, 0f..1f, "${(cfg.bgBlur * 100).roundToInt()}%") { v ->
         onUpdateConfig(false) { it.bgBlur = v }
     }
-    LabeledSlider("Escurecimento", cfg.bgDim, 0f..0.9f, "${(cfg.bgDim * 100).roundToInt()}%") { v ->
+    LabeledSlider(s.bgDim, cfg.bgDim, 0f..0.9f, "${(cfg.bgDim * 100).roundToInt()}%") { v ->
         onUpdateConfig(false) { it.bgDim = v }
     }
-    LabeledSlider("Vinheta", cfg.vignette, 0f..1f, "${(cfg.vignette * 100).roundToInt()}%") { v ->
+    LabeledSlider(s.vignette, cfg.vignette, 0f..1f, "${(cfg.vignette * 100).roundToInt()}%") { v ->
         onUpdateConfig(false) { it.vignette = v }
     }
 
-    Text("Imagem central", style = MaterialTheme.typography.labelLarge)
-    ToggleRow("Mostrar capa / imagem central", cfg.showCenterCover) { v -> onUpdateConfig(true) { it.showCenterCover = v } }
+    Text(s.centerImageSection, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+    ToggleRow(s.showCenterCover, cfg.showCenterCover) { v -> onUpdateConfig(true) { it.showCenterCover = v } }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilledTonalButton(
             onClick = { pickCenter.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -800,7 +820,7 @@ private fun BackgroundInspector(
                 .weight(1f)
                 .height(48.dp)
         ) {
-            Text("Trocar centro")
+            Text(s.changeCenter)
         }
         if (cfg.centerImagePath.isNotBlank()) {
             OutlinedButton(
@@ -809,11 +829,11 @@ private fun BackgroundInspector(
                     .weight(1f)
                     .height(48.dp)
             ) {
-                Text("Usar padrão")
+                Text(s.useDefault)
             }
         }
     }
-    LabeledSlider("Tamanho central", cfg.centerSize, 0.5f..1.6f, "${(cfg.centerSize * 100).roundToInt()}%") { v ->
+    LabeledSlider(s.centerSize, cfg.centerSize, 0.5f..1.6f, "${(cfg.centerSize * 100).roundToInt()}%") { v ->
         onUpdateConfig(false) { it.centerSize = v }
     }
 }
@@ -825,11 +845,12 @@ private fun BrandInspector(
     onImportLogo: (Uri) -> Unit,
     onClearLogo: () -> Unit
 ) {
+    val s = LocalStudioStrings.current
     val pickLogo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onImportLogo(uri)
     }
 
-    ToggleRow("Ativar marca d'água", cfg.logoEnabled) { v -> onUpdateConfig(true) { it.logoEnabled = v } }
+    ToggleRow(s.enableWatermark, cfg.logoEnabled) { v -> onUpdateConfig(true) { it.logoEnabled = v } }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
             onClick = { pickLogo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -837,7 +858,7 @@ private fun BrandInspector(
                 .weight(1f)
                 .height(48.dp)
         ) {
-            Text(if (cfg.logoPath.isBlank()) "Escolher logo" else "Trocar logo")
+            Text(if (cfg.logoPath.isBlank()) s.chooseLogo else s.changeLogo)
         }
         if (cfg.logoPath.isNotBlank()) {
             OutlinedButton(
@@ -846,23 +867,23 @@ private fun BrandInspector(
                     .weight(1f)
                     .height(48.dp)
             ) {
-                Text("Remover")
+                Text(s.remove)
             }
         }
     }
 
-    Text("Posição na tela", style = MaterialTheme.typography.labelLarge)
+    Text(s.screenPosition, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
     LogoCornerPicker(
         selectedPosition = cfg.logoPosition,
         onSelect = { pos -> onUpdateConfig(true) { it.logoPosition = pos } }
     )
-    LabeledSlider("Tamanho da logo", cfg.logoSize, 0.5f..2.0f, "${(cfg.logoSize * 100).roundToInt()}%") { v ->
+    LabeledSlider(s.logoSize, cfg.logoSize, 0.5f..2.0f, "${(cfg.logoSize * 100).roundToInt()}%") { v ->
         onUpdateConfig(false) { it.logoSize = v }
     }
-    LabeledSlider("Opacidade", cfg.logoOpacity, 0.1f..1f, "${(cfg.logoOpacity * 100).roundToInt()}%") { v ->
+    LabeledSlider(s.opacity, cfg.logoOpacity, 0.1f..1f, "${(cfg.logoOpacity * 100).roundToInt()}%") { v ->
         onUpdateConfig(false) { it.logoOpacity = v }
     }
-    LabeledSlider("Arredondamento", cfg.logoCorner, 0f..1f, "${(cfg.logoCorner * 100).roundToInt()}%") { v ->
+    LabeledSlider(s.cornerRadius, cfg.logoCorner, 0f..1f, "${(cfg.logoCorner * 100).roundToInt()}%") { v ->
         onUpdateConfig(false) { it.logoCorner = v }
     }
 }
@@ -872,7 +893,8 @@ private fun FormatInspector(
     cfg: Config,
     onUpdateConfig: (Boolean, (Config) -> Unit) -> Unit
 ) {
-    Text("Proporção do vídeo", style = MaterialTheme.typography.labelLarge)
+    val s = LocalStudioStrings.current
+    Text(s.videoAspectRatio, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -901,13 +923,14 @@ private fun FormatInspector(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                 )
             }
         }
     }
 
-    Text("Qualidade de exportação padrão", style = MaterialTheme.typography.labelLarge)
+    Text(s.defaultExportQuality, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(
             selected = !cfg.export1080p,

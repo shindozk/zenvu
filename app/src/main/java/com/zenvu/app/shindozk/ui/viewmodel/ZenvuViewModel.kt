@@ -11,6 +11,21 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.zenvu.app.shindozk.ai.AiAgentPreferences
+import com.zenvu.app.shindozk.ai.AiAgentService
+import com.zenvu.app.shindozk.ai.AiChatMessage
+import com.zenvu.app.shindozk.ai.AiProviderKind
+import com.zenvu.app.shindozk.ai.AiProviderSettings
+import com.zenvu.app.shindozk.ai.AiRole
+import com.zenvu.app.shindozk.ai.EditorBridge
+import com.zenvu.app.shindozk.ai.EditorToolExecutor
+import com.zenvu.app.shindozk.ai.ProviderModelsUiState
+import com.zenvu.app.shindozk.cloud.AuthRepository
+import com.zenvu.app.shindozk.cloud.AuthUser
+import com.zenvu.app.shindozk.cloud.CloudProject
+import com.zenvu.app.shindozk.cloud.CloudSyncRepository
+import com.zenvu.app.shindozk.cloud.GoogleSignInOutcome
 import com.zenvu.app.shindozk.core.AudioEngine
 import com.zenvu.app.shindozk.core.GpuInfo
 import com.zenvu.app.shindozk.core.SoundFx
@@ -22,16 +37,20 @@ import com.zenvu.app.shindozk.export.ExportEstimator
 import com.zenvu.app.shindozk.export.ExportProgressSnapshot
 import com.zenvu.app.shindozk.export.ExportService
 import com.zenvu.app.shindozk.gpu.GlPreviewView
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -46,14 +65,14 @@ data class AudioMediaItem(
 )
 
 data class ZenvuSettings(
-    val accentIndex: Int = 0, // 0 = Material You (Dinâmico)
-    val themeMode: Int = 0,   // 0 = Sistema, 1 = Escuro, 2 = Claro
+    val accentIndex: Int = 0, // 0 = Material You (Dynamic)
+    val themeMode: Int = 0,   // 0 = System, 1 = Dark, 2 = Light
     val previewRes: Int = 720,
     val preview30Fps: Boolean = false,
     val soundEnabled: Boolean = true,
-    val language: String = "Português (BR)",
-    val profileName: String = "Criador Zenvu",
-    val profileBio: String = "Visualizers GPU em tempo real",
+    val language: String = "auto",
+    val profileName: String = "Zenvu Creator",
+    val profileBio: String = "Real-time GPU visualizers",
     val profileId: String = ""
 )
 
@@ -67,7 +86,7 @@ data class ZenvuUiState(
     val durationMs: Long = 0L,
     val trimStartMs: Long = 0L,
     val trimEndMs: Long = 0L,
-    val trackTitle: String = "Sem áudio",
+    val trackTitle: String = "",
     val trackArtist: String = "",
     val hasAudio: Boolean = false,
     val isDemo: Boolean = false,
@@ -87,7 +106,23 @@ data class ZenvuUiState(
     val gpuLabel: String = "OpenGL ES 3.0",
     val audioItems: List<AudioMediaItem> = emptyList(),
     val loadingAudioLibrary: Boolean = false,
-    val timelineZoom: Float = 1f
+    val timelineZoom: Float = 1f,
+
+    // Optional Firebase Account & Cloud Sync
+    val authUser: AuthUser? = null,
+    val authAvatarBitmap: Bitmap? = null,
+    val isAuthLoading: Boolean = false,
+    val authError: String? = null,
+    val cloudProjects: List<CloudProject> = emptyList(),
+    val isSyncingCloud: Boolean = false,
+    val cloudStatusMessage: String? = null,
+
+    // Multi-provider AI Assistant & Skills
+    val aiPrefs: AiAgentPreferences = AiAgentPreferences(),
+    val aiProviderModels: Map<AiProviderKind, ProviderModelsUiState> = emptyMap(),
+    val aiMessages: List<AiChatMessage> = emptyList(),
+    val isAiThinking: Boolean = false,
+    val aiStatusText: String = ""
 )
 
 class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
@@ -106,6 +141,10 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
     val audioEngine = AudioEngine()
     val soundFx = SoundFx(application)
 
+    private val authRepository = AuthRepository()
+    private val cloudSyncRepository = CloudSyncRepository(application)
+    private val aiAgentService = AiAgentService()
+
     private val _uiState = MutableStateFlow(ZenvuUiState())
     val uiState: StateFlow<ZenvuUiState> = _uiState.asStateFlow()
 
@@ -113,6 +152,9 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
 
     private var player: MediaPlayer? = null
     private var tickerJob: Job? = null
+    private var cloudObserverJob: Job? = null
+    private var aiJob: Job? = null
+    private val modelFetchJobs = mutableMapOf<AiProviderKind, Job>()
     private val undoStack = ArrayDeque<Config>()
     private val redoStack = ArrayDeque<Config>()
     private var lastUndoPushAt = 0L
@@ -122,8 +164,190 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
     private var centerBitmapPath: String = ""
     private var projectList = mutableListOf<ProjectStore.Project>()
 
+    private val editorBridge = object : EditorBridge {
+        override fun inspectStateJson(): JSONObject {
+            val st = _uiState.value
+            val c = st.config
+            val clipsArr = JSONArray().apply {
+                st.effectClips.forEachIndexed { idx, clip ->
+                    put(
+                        JSONObject().apply {
+                            put("index", idx)
+                            put("type", clip.name())
+                            put("typeId", clip.type)
+                            put("startMs", clip.startMs)
+                            put("endMs", clip.endMs)
+                        }
+                    )
+                }
+            }
+            return JSONObject().apply {
+                put("projectName", st.currentProject?.name.orEmpty())
+                put("hasAudio", st.hasAudio)
+                put("isDemo", st.isDemo)
+                put("isPlaying", st.isPlaying)
+                put("trackTitle", st.trackTitle)
+                put("positionMs", st.positionMs)
+                put("durationMs", st.durationMs)
+                put("trimStartMs", st.trimStartMs)
+                put("trimEndMs", st.trimEndMs)
+                put("style", c.style)
+                put("styleName", Config.STYLE_NAMES.getOrElse(c.style) { "NCS Radial" })
+                put("paletteIndex", c.paletteIndex)
+                put("paletteName", Config.PALETTE_NAMES.getOrElse(c.paletteIndex) { "NCS Neon" })
+                put("glowEnabled", c.glowEnabled)
+                put("glowStrength", c.glowStrength)
+                put("sensitivity", c.sensitivity)
+                put("barCount", c.barCount)
+                put("barThickness", c.barThickness)
+                put("smoothing", c.smoothing)
+                put("scale", c.scale)
+                put("verticalOffset", c.verticalOffset)
+                put("rotationSpeed", c.rotationSpeed)
+                put("particlesEnabled", c.particlesEnabled)
+                put("particleStyle", c.particleStyle)
+                put("particleName", Config.PARTICLE_NAMES.getOrElse(c.particleStyle) { "Faíscas" })
+                put("particleDensity", c.particleDensity)
+                put("particleSpeed", c.particleSpeed)
+                put("particleBurst", c.particleBurst)
+                put("bassShake", c.bassShake)
+                put("shakeStrength", c.shakeStrength)
+                put("zoomPunch", c.zoomPunch)
+                put("chromaticEnabled", c.chromaticEnabled)
+                put("chromaticStrength", c.chromaticStrength)
+                put("shockwave", c.shockwave)
+                put("shockwaveStrength", c.shockwaveStrength)
+                put("beatFlash", c.beatFlash)
+                put("grainEnabled", c.grainEnabled)
+                put("showText", c.showText)
+                put("titleText", c.titleText)
+                put("artistText", c.artistText)
+                put("textPosition", c.textPosition)
+                put("textStyle", c.textStyle)
+                put("textAnim", c.textAnim)
+                put("textSize", c.textSize)
+                put("showCenterCover", c.showCenterCover)
+                put("animatedBg", c.animatedBg)
+                put("bgBlur", c.bgBlur)
+                put("bgDim", c.bgDim)
+                put("aspectRatio", Config.RATIO_NAMES.getOrElse(c.aspectRatio) { "9:16" })
+                put("export1080p", c.export1080p)
+                put("exportFps", c.exportFps)
+                put("logoEnabled", c.logoEnabled)
+                put("effectClips", clipsArr)
+            }
+        }
+
+        override fun mutateConfig(mutator: (Config) -> Unit) {
+            updateConfig(recordUndo = true, mutator = mutator)
+        }
+
+        override fun addTimelineEffect(type: Int, startMs: Long?, endMs: Long?, fullTrack: Boolean): EffectClip {
+            val st = _uiState.value
+            val dur = max(4000L, st.durationMs)
+            val s = when {
+                fullTrack -> 0L
+                startMs != null -> startMs.coerceIn(0L, max(0L, dur - 450L))
+                else -> st.positionMs.coerceIn(0L, max(0L, dur - 500L))
+            }
+            val e = when {
+                fullTrack -> dur
+                endMs != null -> endMs.coerceIn(s + 450L, dur)
+                else -> min(dur, s + 2500L)
+            }
+            val clip = EffectClip(type.coerceIn(0, EffectClip.NAMES.lastIndex), s, max(s + 450L, e))
+            val nextList = st.effectClips.toMutableList().apply { add(clip) }
+            updateEffectClips(nextList, selectedIndex = nextList.lastIndex, recordUndo = true)
+            soundFx.play(SoundFx.SUCCESS)
+            return clip
+        }
+
+        override fun removeTimelineEffect(index: Int?, typeNameOrId: String?): Boolean {
+            val list = _uiState.value.effectClips.toMutableList()
+            if (list.isEmpty()) return false
+            val targetIdx = when {
+                index != null && index in list.indices -> index
+                !typeNameOrId.isNullOrBlank() -> {
+                    val resolved = EditorToolExecutor.resolveEffectType(typeNameOrId)
+                    list.indexOfLast { it.type == resolved }
+                }
+                else -> list.lastIndex
+            }
+            if (targetIdx !in list.indices) return false
+            list.removeAt(targetIdx)
+            updateEffectClips(list, selectedIndex = -1, recordUndo = true)
+            soundFx.play(SoundFx.DELETE)
+            return true
+        }
+
+        override fun clearTimelineEffects() {
+            if (_uiState.value.effectClips.isEmpty()) return
+            updateEffectClips(emptyList(), selectedIndex = -1, recordUndo = true)
+            soundFx.play(SoundFx.DELETE)
+        }
+
+        override fun splitTimelineEffect(atMs: Long?): Boolean {
+            val st = _uiState.value
+            val pos = atMs ?: st.positionMs
+            val idx = if (st.selectedEffectIndex in st.effectClips.indices) {
+                st.selectedEffectIndex
+            } else {
+                st.effectClips.indexOfLast { pos in (it.startMs + 300L)..(it.endMs - 300L) }
+            }
+            if (idx !in st.effectClips.indices) return false
+            val clip = st.effectClips[idx]
+            if (pos <= clip.startMs + 300L || pos >= clip.endMs - 300L) return false
+            val next = st.effectClips.toMutableList()
+            val oldEnd = clip.endMs
+            next[idx] = clip.copy(endMs = pos)
+            next.add(idx + 1, EffectClip(clip.type, pos, oldEnd))
+            updateEffectClips(next, selectedIndex = idx + 1, recordUndo = true)
+            return true
+        }
+
+        override fun applyVisualPreset(presetIndex: Int) {
+            this@ZenvuViewModel.applyVisualPreset(presetIndex)
+        }
+
+        override fun applyEffectCombo(comboIndex: Int) {
+            this@ZenvuViewModel.applyEffectCombo(comboIndex)
+        }
+
+        override fun playbackAction(action: String, positionMs: Long?, trimStartMs: Long?, trimEndMs: Long?) {
+            when (action.lowercase()) {
+                "play" -> if (!_uiState.value.isPlaying) togglePlayPause()
+                "pause" -> if (_uiState.value.isPlaying) pausePlayback()
+                "seek" -> positionMs?.let { seekTo(it) }
+                "start_demo" -> startDemoTrack(autoPlay = true)
+                "set_trim" -> {
+                    val dur = max(2000L, _uiState.value.durationMs)
+                    val s = (trimStartMs ?: _uiState.value.trimStartMs).coerceIn(0L, dur - 1000L)
+                    val e = (trimEndMs ?: _uiState.value.trimEndMs).coerceIn(s + 1000L, dur)
+                    setTrimRange(s, e)
+                }
+            }
+        }
+
+        override fun renameProject(name: String) {
+            _uiState.value.currentProject?.let { this@ZenvuViewModel.renameProject(it, name) }
+        }
+
+        override fun undoOrRedo(redo: Boolean): Boolean {
+            return if (redo) {
+                val had = redoStack.isNotEmpty()
+                redo()
+                had
+            } else {
+                val had = undoStack.isNotEmpty()
+                undo()
+                had
+            }
+        }
+    }
+
     init {
         val loadedSettings = loadSettings()
+        val loadedAiPrefs = AiAgentPreferences.load(ctx)
         soundFx.enabled = loadedSettings.soundEnabled
         projectList = ProjectStore.load(ctx)
 
@@ -132,11 +356,438 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 projects = projectList.toList(),
                 settings = loadedSettings,
-                gpuLabel = gpuRaw
+                gpuLabel = gpuRaw,
+                aiPrefs = loadedAiPrefs,
+                authUser = authRepository.currentUser()
             )
         }
         loadProjectThumbnails()
+        observeAuthAndCloud()
         startTicker()
+    }
+
+    private fun observeAuthAndCloud() {
+        viewModelScope.launch {
+            authRepository.observeAuthUser().collect { user ->
+                _uiState.update { it.copy(authUser = user) }
+                cloudObserverJob?.cancel()
+                cloudObserverJob = null
+
+                if (user != null && user.uid.isNotBlank()) {
+                    loadAuthAvatar(user.photoUrl)
+                    cloudObserverJob = viewModelScope.launch {
+                        cloudSyncRepository.observeCloudProjects(user.uid)
+                            .catch { err ->
+                                val fsErr = generateSequence(err) { it.cause }
+                                    .filterIsInstance<FirebaseFirestoreException>()
+                                    .firstOrNull()
+                                if (fsErr == null && err is CancellationException) throw err
+                                _uiState.update { cur ->
+                                    cur.copy(
+                                        authError = (fsErr ?: err).localizedMessage
+                                            ?: "Cloud sync error."
+                                    )
+                                }
+                            }
+                            .collect { cloudList ->
+                                _uiState.update { cur -> cur.copy(cloudProjects = cloudList) }
+                            }
+                    }
+
+                    // Load or initialize optional user profile safely
+                    cloudSyncRepository.fetchUserProfile(user.uid).onSuccess { remoteProfile ->
+                        if (remoteProfile != null) {
+                            updateSettings { s ->
+                                s.copy(
+                                    profileName = remoteProfile.displayName.ifBlank { user.displayName },
+                                    profileBio = remoteProfile.bio.ifBlank { s.profileBio }
+                                )
+                            }
+                        } else {
+                            val st = _uiState.value.settings
+                            cloudSyncRepository.upsertUserProfile(
+                                displayName = user.displayName.ifBlank { st.profileName },
+                                bio = st.profileBio,
+                                photoUrl = user.photoUrl
+                            )
+                        }
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            authAvatarBitmap = null,
+                            cloudProjects = emptyList(),
+                            isSyncingCloud = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun loadAuthAvatar(photoUrl: String?) {
+        if (photoUrl.isNullOrBlank()) {
+            _uiState.update { it.copy(authAvatarBitmap = null) }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val bmp = try {
+                val conn = java.net.URL(photoUrl).openConnection() as java.net.HttpURLConnection
+                conn.connectTimeout = 8_000
+                conn.readTimeout = 10_000
+                conn.instanceFollowRedirects = true
+                conn.inputStream.use { BitmapFactory.decodeStream(it) }
+            } catch (_: Throwable) {
+                null
+            }
+            if (bmp != null) {
+                _uiState.update { it.copy(authAvatarBitmap = bmp) }
+            }
+        }
+    }
+
+    // --- Optional Firebase Account & Cloud Sync ---
+
+    fun attemptAutoSignIn(context: Context) {
+        if (_uiState.value.authUser != null) return
+        viewModelScope.launch {
+            authRepository.attemptAutoSignIn(context)
+        }
+    }
+
+    fun signInWithGoogle(context: Context) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAuthLoading = true, authError = null, cloudStatusMessage = null) }
+            when (val outcome = authRepository.signInWithGoogle(context)) {
+                is GoogleSignInOutcome.Success -> {
+                    val user = outcome.user
+                    val st = _uiState.value.settings
+                    cloudSyncRepository.upsertUserProfile(
+                        displayName = user.displayName,
+                        bio = st.profileBio,
+                        photoUrl = user.photoUrl
+                    )
+                    _uiState.update {
+                        it.copy(
+                            isAuthLoading = false,
+                            authUser = user,
+                            cloudStatusMessage = "Conectado como ${user.displayName}"
+                        )
+                    }
+                    soundFx.play(SoundFx.SUCCESS)
+                }
+
+                is GoogleSignInOutcome.Cancelled -> {
+                    _uiState.update { it.copy(isAuthLoading = false) }
+                }
+
+                is GoogleSignInOutcome.Error -> {
+                    _uiState.update { it.copy(isAuthLoading = false, authError = outcome.message) }
+                }
+            }
+        }
+    }
+
+    fun signOut(context: Context) {
+        viewModelScope.launch {
+            cloudObserverJob?.cancel()
+            cloudObserverJob = null
+            _uiState.update {
+                it.copy(
+                    cloudProjects = emptyList(),
+                    isSyncingCloud = false,
+                    cloudStatusMessage = null,
+                    authError = null
+                )
+            }
+            authRepository.signOut(context)
+            soundFx.play(SoundFx.TICK)
+        }
+    }
+
+    fun syncProfileToCloud(name: String, bio: String) {
+        val user = _uiState.value.authUser ?: return
+        if (user.uid.isBlank()) return
+        viewModelScope.launch {
+            val res = cloudSyncRepository.upsertUserProfile(
+                displayName = name,
+                bio = bio,
+                photoUrl = user.photoUrl
+            )
+            res.onSuccess {
+                _uiState.update { it.copy(cloudStatusMessage = "Perfil salvo na nuvem") }
+            }.onFailure { err ->
+                _uiState.update { it.copy(authError = err.localizedMessage ?: "Falha ao atualizar perfil") }
+            }
+        }
+    }
+
+    fun syncAllProjectsToCloud() {
+        val user = _uiState.value.authUser
+        if (user == null || user.uid.isBlank()) {
+            _uiState.update { it.copy(authError = "Conecte sua conta Google para sincronizar na nuvem.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingCloud = true, authError = null, cloudStatusMessage = null) }
+            saveCurrentProject(captureThumbnail = false)
+            val seed = ColorUtils.resolveDynamicSeed(ctx, _uiState.value.settings.accentIndex)
+            var syncedCount = 0
+            var lastError: String? = null
+            for (proj in projectList.toList()) {
+                val cfg = Config().apply { loadFrom(ctx, seed, ProjectStore.cfgPrefs(proj)) }
+                val res = cloudSyncRepository.syncProject(proj, cfg)
+                if (res.isSuccess) syncedCount++ else lastError = res.exceptionOrNull()?.localizedMessage
+            }
+            _uiState.update {
+                it.copy(
+                    isSyncingCloud = false,
+                    cloudStatusMessage = if (lastError == null) {
+                        "$syncedCount projetos sincronizados com a nuvem"
+                    } else {
+                        "Sincronizados $syncedCount · Erro: $lastError"
+                    }
+                )
+            }
+            soundFx.play(SoundFx.SUCCESS)
+        }
+    }
+
+    fun restoreCloudProject(cloud: CloudProject): ProjectStore.Project {
+        soundFx.play(SoundFx.OPEN)
+        val existing = projectList.find { it.id == cloud.id }
+        val target = existing ?: ProjectStore.create(ctx, projectList, cloud.aspectRatio).apply {
+            id = cloud.id
+        }
+        target.name = cloud.name.ifBlank { "Projeto Nuvem" }
+        target.title = cloud.title
+        target.artist = cloud.artist
+        target.style = cloud.style
+        target.aspectRatio = cloud.aspectRatio
+        target.durationMs = cloud.durationMs
+
+        val seed = ColorUtils.resolveDynamicSeed(ctx, _uiState.value.settings.accentIndex)
+        val base = Config().apply { applyPalette(0, seed) }
+        val restoredCfg = CloudSyncRepository.mapToConfig(cloud.config, base)
+        restoredCfg.saveTo(ctx, ProjectStore.cfgPrefs(target))
+        ProjectStore.touch(projectList, target)
+        ProjectStore.save(ctx, projectList)
+        _uiState.update {
+            it.copy(
+                projects = projectList.toList(),
+                cloudStatusMessage = "Projeto '${target.name}' restaurado no estúdio"
+            )
+        }
+        return target
+    }
+
+    fun deleteCloudProject(projectId: String) {
+        if (_uiState.value.authUser?.uid.isNullOrBlank()) return
+        viewModelScope.launch {
+            val res = cloudSyncRepository.deleteCloudProject(projectId)
+            res.onSuccess {
+                _uiState.update { it.copy(cloudStatusMessage = "Backup removido da nuvem") }
+                soundFx.play(SoundFx.DELETE)
+            }.onFailure { err ->
+                _uiState.update { it.copy(authError = err.localizedMessage ?: "Falha ao remover da nuvem") }
+            }
+        }
+    }
+
+    fun clearAuthMessages() {
+        _uiState.update { it.copy(authError = null, cloudStatusMessage = null) }
+    }
+
+    // --- AI Assistant & Multi-Provider ---
+
+    fun updateAiProviderSelection(kind: AiProviderKind) {
+        val next = _uiState.value.aiPrefs.copy(activeProvider = kind)
+        AiAgentPreferences.save(ctx, next)
+        _uiState.update { it.copy(aiPrefs = next) }
+        soundFx.play(SoundFx.CHIP)
+    }
+
+    fun saveAiProviderConfig(
+        kind: AiProviderKind,
+        apiKey: String,
+        baseUrl: String,
+        modelId: String
+    ) {
+        val cur = _uiState.value.aiPrefs
+        val updatedMap = cur.configs.toMutableMap()
+        updatedMap[kind] = AiProviderSettings(
+            apiKey = apiKey.trim(),
+            baseUrl = baseUrl.trim().ifBlank { kind.defaultBaseUrl },
+            modelId = modelId.trim().ifBlank { kind.defaultModel }
+        )
+        val next = cur.copy(activeProvider = kind, configs = updatedMap)
+        AiAgentPreferences.save(ctx, next)
+        _uiState.update { it.copy(aiPrefs = next) }
+        soundFx.play(SoundFx.SUCCESS)
+    }
+
+    fun fetchAiProviderModels(
+        kind: AiProviderKind,
+        apiKey: String,
+        baseUrl: String,
+        forceRefresh: Boolean = false
+    ) {
+        val cleanKey = apiKey.trim()
+        val cleanUrl = baseUrl.trim().ifBlank { kind.defaultBaseUrl }
+        val sig = "$cleanUrl|$cleanKey"
+        val current = _uiState.value.aiProviderModels[kind]
+        if (!forceRefresh && current != null && current.lastKeySignature == sig && current.models.isNotEmpty()) {
+            return
+        }
+
+        if (kind.requiresKey &&
+            kind != AiProviderKind.OPENROUTER &&
+            kind != AiProviderKind.NVIDIA_NIM &&
+            cleanKey.isBlank()
+        ) {
+            modelFetchJobs[kind]?.cancel()
+            _uiState.update { state ->
+                val nextMap = state.aiProviderModels.toMutableMap()
+                nextMap[kind] = ProviderModelsUiState(
+                    models = emptyList(),
+                    isLoading = false,
+                    error = null,
+                    lastKeySignature = sig
+                )
+                state.copy(aiProviderModels = nextMap)
+            }
+            return
+        }
+
+        modelFetchJobs[kind]?.cancel()
+        _uiState.update { state ->
+            val nextMap = state.aiProviderModels.toMutableMap()
+            nextMap[kind] = (nextMap[kind] ?: ProviderModelsUiState()).copy(
+                isLoading = true,
+                error = null
+            )
+            state.copy(aiProviderModels = nextMap)
+        }
+
+        modelFetchJobs[kind] = viewModelScope.launch {
+            try {
+                val models = aiAgentService.fetchAvailableModels(kind, cleanKey, cleanUrl)
+                _uiState.update { state ->
+                    val nextMap = state.aiProviderModels.toMutableMap()
+                    nextMap[kind] = ProviderModelsUiState(
+                        models = models,
+                        isLoading = false,
+                        error = null,
+                        lastKeySignature = sig
+                    )
+                    state.copy(aiProviderModels = nextMap)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { state ->
+                    val nextMap = state.aiProviderModels.toMutableMap()
+                    val prev = nextMap[kind]?.models.orEmpty()
+                    nextMap[kind] = ProviderModelsUiState(
+                        models = prev,
+                        isLoading = false,
+                        error = e.localizedMessage ?: "Error",
+                        lastKeySignature = sig
+                    )
+                    state.copy(aiProviderModels = nextMap)
+                }
+            }
+        }
+    }
+
+    fun clearAiChat() {
+        aiJob?.cancel()
+        _uiState.update {
+            it.copy(
+                aiMessages = emptyList(),
+                isAiThinking = false,
+                aiStatusText = ""
+            )
+        }
+    }
+
+    fun cancelAiGeneration() {
+        aiJob?.cancel()
+        _uiState.update { it.copy(isAiThinking = false, aiStatusText = "") }
+    }
+
+    fun sendAiMessage(prompt: String) {
+        val clean = prompt.trim()
+        if (clean.isEmpty() || _uiState.value.isAiThinking) return
+
+        val historySnapshot = _uiState.value.aiMessages
+        val userMsg = AiChatMessage(
+            id = "u_${System.currentTimeMillis()}",
+            role = AiRole.USER,
+            text = clean
+        )
+        val activeKind = _uiState.value.aiPrefs.activeProvider
+        val effectiveLang = com.zenvu.app.shindozk.ui.theme.StudioLanguage.resolveEffectiveCode(
+            _uiState.value.settings.language
+        )
+        val strings = com.zenvu.app.shindozk.ui.theme.studioStringsFor(effectiveLang)
+
+        _uiState.update {
+            it.copy(
+                aiMessages = it.aiMessages + userMsg,
+                isAiThinking = true,
+                aiStatusText = strings.statusConnecting(activeKind.displayName)
+            )
+        }
+
+        aiJob = viewModelScope.launch {
+            try {
+                val result = aiAgentService.runAgentTurn(
+                    userPrompt = clean,
+                    history = historySnapshot,
+                    prefs = _uiState.value.aiPrefs,
+                    bridge = editorBridge,
+                    langCode = effectiveLang,
+                    onToolExecuted = { record ->
+                        _uiState.update { cur ->
+                            cur.copy(aiStatusText = strings.statusExecuting(record.summary))
+                        }
+                    }
+                )
+                val assistantMsg = AiChatMessage(
+                    id = "a_${System.currentTimeMillis()}",
+                    role = AiRole.ASSISTANT,
+                    text = result.replyText,
+                    toolCalls = result.executedTools,
+                    providerLabel = result.providerLabel
+                )
+                _uiState.update {
+                    it.copy(
+                        aiMessages = it.aiMessages + assistantMsg,
+                        isAiThinking = false,
+                        aiStatusText = ""
+                    )
+                }
+                soundFx.play(SoundFx.SUCCESS)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val errMsg = AiChatMessage(
+                    id = "e_${System.currentTimeMillis()}",
+                    role = AiRole.ASSISTANT,
+                    text = e.localizedMessage ?: strings.errorFallbackAi,
+                    isError = true,
+                    providerLabel = activeKind.displayName
+                )
+                _uiState.update {
+                    it.copy(
+                        aiMessages = it.aiMessages + errMsg,
+                        isAiThinking = false,
+                        aiStatusText = ""
+                    )
+                }
+            }
+        }
     }
 
     private fun loadSettings(): ZenvuSettings {
@@ -146,15 +797,21 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
             pid = "ZV-" + UUID.randomUUID().toString().take(8).uppercase()
             p.edit().putString("profileId", pid).apply()
         }
+        val storedLang = p.getString("lang", "auto") ?: "auto"
+        val normalizedLang = com.zenvu.app.shindozk.ui.theme.StudioLanguage.normalizePref(storedLang)
+        val effLang = com.zenvu.app.shindozk.ui.theme.StudioLanguage.resolveEffectiveCode(normalizedLang)
+        val defaultCreator = com.zenvu.app.shindozk.ui.theme.studioStringsFor(effLang).defaultCreatorName
+        val defaultBio = if (effLang == "pt") "Visualizers GPU em tempo real" else if (effLang == "es") "Visualizadores GPU en tiempo real" else "Real-time GPU visualizers"
+
         return ZenvuSettings(
             accentIndex = p.getInt("accent", 0),
             themeMode = p.getInt("theme_mode", 0),
             previewRes = p.getInt("preview_res", 720),
             preview30Fps = p.getBoolean("preview_30fps", false),
             soundEnabled = p.getBoolean("sound", true),
-            language = p.getString("lang", "Português (BR)") ?: "Português (BR)",
-            profileName = p.getString("profileName", "Criador Zenvu") ?: "Criador Zenvu",
-            profileBio = p.getString("profileBio", "Visualizers GPU em tempo real") ?: "Visualizers GPU em tempo real",
+            language = normalizedLang,
+            profileName = p.getString("profileName", defaultCreator) ?: defaultCreator,
+            profileBio = p.getString("profileBio", defaultBio) ?: defaultBio,
             profileId = pid
         )
     }
@@ -223,9 +880,18 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             cfg.applyPalette(0, seed)
         }
+        // Clean CapCut default: new blank project starts with NO example text/effects clutter
+        if (presetIndex == null && !startDemo) {
+            cfg.showText = false
+            cfg.titleText = ""
+            cfg.artistText = ""
+            cfg.effectClips = ""
+        }
         cfg.saveTo(ctx, ProjectStore.cfgPrefs(proj))
         proj.style = cfg.style
         proj.aspectRatio = cfg.aspectRatio
+        proj.title = cfg.titleText
+        proj.artist = cfg.artistText
         ProjectStore.save(ctx, projectList)
 
         openProjectInternal(proj, cfg, startDemoAfter = startDemo)
@@ -269,8 +935,8 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
                 durationMs = proj.durationMs,
                 trimStartMs = 0L,
                 trimEndMs = proj.durationMs,
-                trackTitle = proj.title.ifBlank { cfg.titleText },
-                trackArtist = proj.artist.ifBlank { cfg.artistText },
+                trackTitle = if (proj.trackUri.isNotBlank() || startDemoAfter) proj.title else "",
+                trackArtist = if (proj.trackUri.isNotBlank() || startDemoAfter) proj.artist else "",
                 hasAudio = proj.trackUri.isNotBlank() || startDemoAfter,
                 isDemo = startDemoAfter,
                 analyzing = false,
@@ -283,7 +949,10 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
                 canUndo = false,
                 canRedo = false,
                 customBgBitmap = bgBmp,
-                customCoverBitmap = centerBmp
+                customCoverBitmap = centerBmp,
+                aiMessages = emptyList(),
+                isAiThinking = false,
+                aiStatusText = ""
             )
         }
         syncGlViewState()
@@ -297,7 +966,7 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeCurrentProjectAndSave() {
-        val proj = _uiState.value.currentProject ?: return
+        if (_uiState.value.currentProject == null) return
         saveCurrentProject(captureThumbnail = true)
         stopPlaybackOnly()
         audioEngine.clear()
@@ -408,7 +1077,11 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         audioEngine.startDemo(object : AudioEngine.Callback {
             override fun onMetadataReady(title: String, artist: String, durationMs: Long, albumArt: Bitmap?) {
                 _uiState.update { cur ->
-                    val nextCfg = cur.config.copy(titleText = title, artistText = artist)
+                    val nextCfg = cur.config.copy(
+                        showText = true,
+                        titleText = title,
+                        artistText = artist
+                    )
                     cur.copy(
                         config = nextCfg,
                         trackTitle = title,
@@ -838,7 +1511,6 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         val nextClips = st.effectClips.toMutableList()
         when (comboIndex) {
             0 -> {
-                // Drop Intenso
                 nextClips.add(EffectClip(EffectClip.ZOOM, pos, max(pos + 600L, spanEnd)))
                 nextClips.add(EffectClip(EffectClip.SHAKE, pos, max(pos + 600L, spanEnd)))
                 val serialized = EffectClip.serialize(nextClips)
@@ -860,7 +1532,6 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(effectClips = nextClips, selectedEffectIndex = nextClips.lastIndex) }
             }
             1 -> {
-                // Clean Lo-Fi
                 val serialized = EffectClip.serialize(nextClips)
                 updateConfig(recordUndo = true) { cfg ->
                     cfg.particlesEnabled = true
@@ -877,7 +1548,6 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             2 -> {
-                // Glitch Club
                 nextClips.add(EffectClip(EffectClip.GLITCH, pos, max(pos + 600L, spanEnd)))
                 nextClips.add(EffectClip(EffectClip.CHROMA, pos, max(pos + 600L, spanEnd)))
                 val serialized = EffectClip.serialize(nextClips)
@@ -953,7 +1623,11 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         if (index >= 0) soundFx.play(SoundFx.TICK)
     }
 
-    fun updateEffectClips(updated: List<EffectClip>, selectedIndex: Int = _uiState.value.selectedEffectIndex, recordUndo: Boolean = false) {
+    fun updateEffectClips(
+        updated: List<EffectClip>,
+        selectedIndex: Int = _uiState.value.selectedEffectIndex,
+        recordUndo: Boolean = false
+    ) {
         val serialized = EffectClip.serialize(updated)
         updateConfig(recordUndo = recordUndo) { cfg ->
             cfg.effectClips = serialized
@@ -1002,7 +1676,7 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         soundFx.play(SoundFx.DELETE)
     }
 
-    // --- Media Imports (Zero broad storage permissions via PickVisualMedia / OpenDocument) ---
+    // --- Media Imports ---
 
     fun importBackgroundImage(uri: Uri) {
         copyStreamToInternal(uri, "backgrounds", "bg_${System.currentTimeMillis()}.jpg") { file ->
@@ -1238,6 +1912,8 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         tickerJob?.cancel()
+        cloudObserverJob?.cancel()
+        aiJob?.cancel()
         stopPlaybackOnly()
         audioEngine.release()
         soundFx.release()

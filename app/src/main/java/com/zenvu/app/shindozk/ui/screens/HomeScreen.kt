@@ -2,19 +2,10 @@ package com.zenvu.app.shindozk.ui.screens
 
 import android.graphics.Bitmap
 import android.text.format.DateUtils
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,42 +22,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
+import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudQueue
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.MovieCreation
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.MovieCreation
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -80,24 +62,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -107,22 +87,14 @@ import com.zenvu.app.shindozk.data.ProjectStore
 import com.zenvu.app.shindozk.ui.components.TemplateArtworkCanvas
 import com.zenvu.app.shindozk.ui.components.formatMmSs
 import com.zenvu.app.shindozk.ui.theme.LocalStudioPalette
+import com.zenvu.app.shindozk.ui.theme.LocalStudioStrings
+import com.zenvu.app.shindozk.ui.theme.ZenvuGradientBackdrop
 import com.zenvu.app.shindozk.ui.viewmodel.ZenvuUiState
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
-
-private data class HomeTemplateItem(
-    val title: String,
-    val subtitle: String,
-    val presetIndex: Int,
-    val styleIndex: Int
-)
 
 @Composable
 fun HomeScreen(
     state: ZenvuUiState,
-    onCreateNew: (presetIndex: Int?, beatDemo: Boolean) -> Unit,
+    onCreateNew: (beatDemo: Boolean, openAiOnLaunch: Boolean) -> Unit,
     onOpenProject: (ProjectStore.Project) -> Unit,
     onRenameProject: (ProjectStore.Project, String) -> Unit,
     onDuplicateProject: (ProjectStore.Project) -> Unit,
@@ -131,41 +103,13 @@ fun HomeScreen(
     onOpenProfile: () -> Unit
 ) {
     val studio = LocalStudioPalette.current
-    var search by remember { mutableStateOf("") }
-    var searchExpanded by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableIntStateOf(0) } // 0=Descobrir, 1=Projetos, 2=Templates, 3=Com áudio
-    var activeNav by remember { mutableIntStateOf(0) } // 0=Início, 1=Templates, 3=Efeitos, 4=Perfil
+    val s = LocalStudioStrings.current
     var renameTarget by remember { mutableStateOf<ProjectStore.Project?>(null) }
     var renameDraft by remember { mutableStateOf("") }
 
-    val templates = remember {
-        listOf(
-            HomeTemplateItem("NCS Radial", "Energia neon", 0, Config.STYLE_NCS),
-            HomeTemplateItem("TrapNation", "Graves fortes", 1, Config.STYLE_TRAP),
-            HomeTemplateItem("ChillNation", "Suave lo-fi", 2, Config.STYLE_CHILL),
-            HomeTemplateItem("Órbita", "Minimal clean", 3, Config.STYLE_ORBIT),
-            HomeTemplateItem("Barras HD", "Espectro puro", 0, Config.STYLE_BARS),
-            HomeTemplateItem("Espelho", "Simetria pop", 2, Config.STYLE_MIRROR),
-            HomeTemplateItem("Anéis", "Pulso radial", 1, Config.STYLE_RINGS)
-        )
-    }
-
-    val filteredProjects = remember(state.projects, search, selectedTab) {
-        state.projects.filter { p ->
-            val tabOk = when (selectedTab) {
-                3 -> p.trackUri.isNotBlank()
-                else -> true
-            }
-            val qOk = search.isBlank() ||
-                p.name.contains(search, ignoreCase = true) ||
-                p.title.contains(search, ignoreCase = true) ||
-                p.artist.contains(search, ignoreCase = true)
-            tabOk && qOk
-        }
-    }
-
-    val initials = remember(state.settings.profileName) {
-        state.settings.profileName.trim()
+    val displayName = state.authUser?.displayName?.takeIf { it.isNotBlank() } ?: state.settings.profileName
+    val initials = remember(displayName) {
+        displayName.trim()
             .split(" ")
             .filter { it.isNotEmpty() }
             .take(2)
@@ -173,251 +117,361 @@ fun HomeScreen(
             .ifBlank { "ZV" }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            Column(
+    ZenvuGradientBackdrop(intense = true) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground
+        ) { innerPadding ->
+            BoxWithConstraints(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
-                    .statusBarsPadding()
+                    .fillMaxSize()
+                    .navigationBarsPadding()
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                val cols = if (maxWidth >= 680.dp) 3 else 2
+
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(cols),
+                    contentPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding() + 28.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    // Left circular profile avatar
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), CircleShape)
-                            .clickable(onClick = onOpenProfile)
-                            .testTag("home_profile_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = initials,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-
-                    // Right circular search & settings buttons (Image 1 signature)
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CircularHeaderButton(
-                            icon = if (searchExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
-                            contentDescription = "Buscar",
-                            onClick = {
-                                searchExpanded = !searchExpanded
-                                if (!searchExpanded) search = ""
-                            },
-                            testTag = "home_search_toggle"
-                        )
-                        CircularHeaderButton(
-                            icon = Icons.Rounded.Settings,
-                            contentDescription = stringResource(R.string.settings_title),
-                            onClick = onOpenSettings,
-                            testTag = "home_settings_button"
-                        )
-                    }
-                }
-
-                AnimatedVisibility(visible = searchExpanded) {
-                    OutlinedTextField(
-                        value = search,
-                        onValueChange = { search = it },
-                        singleLine = true,
-                        placeholder = { Text("Buscar projeto ou template…") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                            .testTag("home_search_field")
-                    )
-                }
-            }
-        },
-        bottomBar = {
-            HomeFloatingBottomBar(
-                activeIndex = activeNav,
-                onSelectHome = {
-                    activeNav = 0
-                    selectedTab = 0
-                },
-                onSelectTemplates = {
-                    activeNav = 1
-                    selectedTab = 2
-                },
-                onCreateClick = { onCreateNew(null, false) },
-                onSelectEffects = {
-                    activeNav = 3
-                    onCreateNew(0, true)
-                },
-                onSelectProfile = onOpenProfile
-            )
-        }
-    ) { innerPadding ->
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            val cols = if (maxWidth >= 680.dp) 3 else 2
-
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(cols),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                // Big editorial title + underlined category tabs (Image 1)
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Text(
-                            text = "Crie seu\nvisualizer",
-                            style = MaterialTheme.typography.displayLarge.copy(
-                                fontSize = 33.sp,
-                                lineHeight = 36.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-
-                        Row(
+                    // Atmospheric Material You hero header
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(22.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .statusBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
                         ) {
-                            listOf("Descobrir", "Projetos", "Templates", "Com áudio").forEachIndexed { idx, label ->
-                                val isActive = selectedTab == idx
-                                Column(
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .clickable {
-                                            selectedTab = idx
-                                            activeNav = if (idx == 2) 1 else 0
-                                        }
-                                        .padding(vertical = 4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
+                            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                                // Top Bar: Zenvu Logo Pill on Left, User Profile Avatar + Settings on Right
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.border(1.dp, studio.hairline, CircleShape)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Image(
+                                            painter = painterResource(R.drawable.logo_zenvu),
+                                            contentDescription = "Logo Zenvu",
+                                            modifier = Modifier
+                                                .size(26.dp)
+                                                .clip(CircleShape)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.app_name),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        // User Profile Avatar icon button replacing Search button
+                                        Box(contentAlignment = Alignment.BottomEnd) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .size(44.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                                    .border(
+                                                        1.5.dp,
+                                                        if (state.authUser != null) MaterialTheme.colorScheme.primary else studio.hairlineStrong,
+                                                        CircleShape
+                                                    )
+                                                    .clickable(onClick = onOpenProfile)
+                                                    .testTag("home_profile_button"),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                val avatar = state.authAvatarBitmap
+                                                if (avatar != null && !avatar.isRecycled) {
+                                                    Image(
+                                                        bitmap = avatar.asImageBitmap(),
+                                                        contentDescription = s.profileTitle,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        text = initials,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                    )
+                                                }
+                                            }
+                                            if (state.authUser != null) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(12.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.primary)
+                                                        .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
+                                                )
+                                            }
+                                        }
+
+                                        // Settings Icon Button
+                                        Box(
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .size(44.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f))
+                                                .border(1.dp, studio.hairline, CircleShape)
+                                                .clickable(onClick = onOpenSettings)
+                                                .testTag("home_settings_button"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Settings,
+                                                contentDescription = s.settingsTitle,
+                                                tint = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Hero Title block (CapCut-inspired clean hierarchy)
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isActive) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = s.heroKicker,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
                                     )
-                                    Spacer(Modifier.height(6.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .width(if (isActive) 22.dp else 0.dp)
-                                            .height(3.dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .background(MaterialTheme.colorScheme.primary)
+                                    Text(
+                                        text = s.heroTitle,
+                                        style = MaterialTheme.typography.displaySmall.copy(
+                                            fontSize = 30.sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = MaterialTheme.colorScheme.onBackground
                                     )
                                 }
-                            }
-                        }
-                    }
-                }
 
-                // Hero Card (Image 1 "More inspiration for your editing" + blue "Try now" pill)
-                if (selectedTab == 0 || selectedTab == 2) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        InspirationHeroCard(
-                            gpuBadge = state.gpuLabel,
-                            onTryNow = { onCreateNew(0, true) }
-                        )
-                    }
-                }
-
-                // Quick actions strip (Image 2: Novo, Templates, Música, Efeitos)
-                if (selectedTab == 0) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 2.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            QuickShortcutItem(
-                                icon = Icons.Rounded.Add,
-                                label = "Novo",
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                onClick = { onCreateNew(null, false) },
-                                testTag = "new_project_button"
-                            )
-                            QuickShortcutItem(
-                                icon = Icons.Outlined.GridView,
-                                label = "Templates",
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                onClick = { selectedTab = 2 },
-                                testTag = "shortcut_templates"
-                            )
-                            QuickShortcutItem(
-                                icon = Icons.Outlined.LibraryMusic,
-                                label = "Beat Demo",
-                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                onClick = { onCreateNew(1, true) },
-                                testTag = "beat_demo_button"
-                            )
-                            QuickShortcutItem(
-                                icon = Icons.Outlined.AutoAwesome,
-                                label = "Efeitos",
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                tint = MaterialTheme.colorScheme.primary,
-                                onClick = { onCreateNew(2, true) },
-                                testTag = "shortcut_effects"
-                            )
-                        }
-                    }
-                }
-
-                // Trending Templates horizontal carousel (Image 1)
-                if (selectedTab == 0 || selectedTab == 2) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            // Split Primary Action Cards (CapCut-inspired, customized for Zenvu)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Templates em alta",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onBackground
-                                )
-                                Text(
-                                    text = "OpenGL ES 3.0",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-
-                            LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                itemsIndexed(templates) { idx, tpl ->
-                                    TrendingTemplateCard(
-                                        item = tpl,
-                                        onClick = { onCreateNew(tpl.presetIndex, true) },
-                                        testTag = "home_preset_$idx"
+                                Surface(
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    tonalElevation = 2.dp,
+                                    modifier = Modifier
+                                        .weight(1.35f)
+                                        .height(112.dp)
+                                        .border(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                                            RoundedCornerShape(22.dp)
+                                        )
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .clickable { onCreateNew(false, false) }
+                                        .testTag("new_project_button")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalArrangement = Arrangement.Center,
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(RoundedCornerShape(11.dp))
+                                                .background(MaterialTheme.colorScheme.primary),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Add,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.height(10.dp))
+                                        Text(
+                                            text = s.newProject,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f),
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    tonalElevation = 1.dp,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(112.dp)
+                                        .border(1.dp, studio.hairline, RoundedCornerShape(22.dp))
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .clickable { onCreateNew(false, true) }
+                                        .testTag("home_ai_studio_button")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalArrangement = Arrangement.Center,
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(RoundedCornerShape(11.dp))
+                                                .background(MaterialTheme.colorScheme.tertiaryContainer),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.AutoAwesome,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.height(10.dp))
+                                        Text(
+                                            text = s.createWithAi,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // CapCut-inspired Clean 3-Column Studio Tool Grid
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .border(1.dp, studio.hairline, RoundedCornerShape(24.dp))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                HomeToolGridItem(
+                                    icon = Icons.Outlined.AddCircleOutline,
+                                    label = s.toolCleanTimeline,
+                                    onClick = { onCreateNew(false, false) },
+                                    testTag = "tool_clean_timeline",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                HomeToolGridItem(
+                                    icon = Icons.Outlined.GraphicEq,
+                                    label = s.toolBeatDemo,
+                                    onClick = { onCreateNew(true, false) },
+                                    testTag = "beat_demo_button",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                HomeToolGridItem(
+                                    icon = Icons.Outlined.AutoAwesome,
+                                    label = s.toolAiCopilot,
+                                    onClick = { onCreateNew(false, true) },
+                                    testTag = "tool_ai_copilot",
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                HomeToolGridItem(
+                                    icon = if (state.authUser != null) Icons.Outlined.CloudDone else Icons.Outlined.CloudQueue,
+                                    label = if (state.authUser != null) s.toolCloudActive else s.toolCloudSync,
+                                    onClick = onOpenProfile,
+                                    testTag = "tool_cloud_sync",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                HomeToolGridItem(
+                                    icon = Icons.Outlined.Person,
+                                    label = s.toolMyAccount,
+                                    onClick = onOpenProfile,
+                                    testTag = "tool_profile",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                HomeToolGridItem(
+                                    icon = Icons.Outlined.Settings,
+                                    label = s.toolSettings,
+                                    onClick = onOpenSettings,
+                                    testTag = "tool_settings",
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Projects Header
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = s.yourProjectsCount(state.projects.size),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        if (state.authUser != null && state.cloudProjects.isNotEmpty()) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.clickable(onClick = onOpenProfile)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.CloudUpload,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = s.cloudCountBadge(state.cloudProjects.size),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
                                     )
                                 }
                             }
@@ -425,46 +479,16 @@ fun HomeScreen(
                     }
                 }
 
-                // Projects Section Header
-                if (selectedTab != 2) {
+                if (state.projects.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "Seus projetos (${filteredProjects.size})",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onBackground
-                                )
-                            }
-                            if (state.projects.isNotEmpty()) {
-                                Text(
-                                    text = "Recentes",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            EmptyProjectsCard(onCreateFirst = { onCreateNew(false, false) })
                         }
                     }
-
-                    if (filteredProjects.isEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            EmptyProjectsCard(
-                                hasAnyProjects = state.projects.isNotEmpty(),
-                                onCreateFirst = { onCreateNew(0, true) }
-                            )
-                        }
-                    } else {
-                        items(filteredProjects, key = { it.id }) { proj ->
-                            ReferenceProjectCard(
+                } else {
+                    items(state.projects, key = { it.id }) { proj ->
+                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            ProjectGridCard(
                                 project = proj,
                                 thumb = state.projectThumbs[proj.id],
                                 onOpen = { onOpenProject(proj) },
@@ -481,17 +505,18 @@ fun HomeScreen(
             }
         }
     }
+    }
 
     renameTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { renameTarget = null },
-            title = { Text("Renomear projeto") },
+            title = { Text(s.renameProject) },
             text = {
                 OutlinedTextField(
                     value = renameDraft,
                     onValueChange = { renameDraft = it },
                     singleLine = true,
-                    label = { Text("Nome") },
+                    label = { Text(s.projectNameLabel) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("rename_project_input")
@@ -505,12 +530,12 @@ fun HomeScreen(
                     },
                     modifier = Modifier.testTag("confirm_rename_button")
                 ) {
-                    Text("Salvar")
+                    Text(s.save)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { renameTarget = null }) {
-                    Text("Cancelar")
+                    Text(s.cancel)
                 }
             }
         )
@@ -518,288 +543,42 @@ fun HomeScreen(
 }
 
 @Composable
-private fun CircularHeaderButton(
+private fun HomeToolGridItem(
     icon: ImageVector,
-    contentDescription: String,
+    label: String,
     onClick: () -> Unit,
-    testTag: String
+    testTag: String,
+    modifier: Modifier = Modifier
 ) {
-    val studio = LocalStudioPalette.current
-    Box(
-        modifier = Modifier
+    Column(
+        modifier = modifier
             .minimumInteractiveComponentSize()
-            .size(44.dp)
-            .clip(CircleShape)
-            .background(studio.circleButton)
-            .border(1.dp, studio.hairline, CircleShape)
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 10.dp)
             .testTag(testTag),
-        contentAlignment = Alignment.Center
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = contentDescription,
+            contentDescription = label,
             tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(24.dp)
         )
-    }
-}
-
-@Composable
-private fun InspirationHeroCard(
-    gpuBadge: String,
-    onTryNow: () -> Unit
-) {
-    val inf = rememberInfiniteTransition(label = "hero_art")
-    val phase by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
-        label = "p"
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(178.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .clickable(onClick = onTryNow)
-    ) {
-        // Rich colorful abstract neon artwork reminiscent of Image 1's hero banner
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color(0xFF1E3A8A),
-                        Color(0xFF7C3AED),
-                        Color(0xFFEC4899),
-                        Color(0xFFFF7A3D)
-                    ),
-                    start = Offset(0f, 0f),
-                    end = Offset(w, h)
-                )
-            )
-            // Flowing luminous orbs
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(Color(0xFF38BDF8).copy(alpha = 0.72f), Color.Transparent),
-                    center = Offset(w * (0.28f + 0.08f * sin(phase)), h * 0.25f),
-                    radius = w * 0.45f
-                ),
-                radius = w * 0.45f,
-                center = Offset(w * (0.28f + 0.08f * sin(phase)), h * 0.25f)
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(Color(0xFFFDE047).copy(alpha = 0.38f), Color.Transparent),
-                    center = Offset(w * 0.85f, h * (0.28f + 0.1f * cos(phase))),
-                    radius = w * 0.38f
-                ),
-                radius = w * 0.38f,
-                center = Offset(w * 0.85f, h * (0.28f + 0.1f * cos(phase)))
-            )
-            // Stylized radial equalizer emblem on the right-center
-            val cx = w * 0.72f
-            val cy = h * 0.44f
-            val rBase = h * 0.18f
-            for (i in 0 until 26) {
-                val a = i * (2f * PI / 26f).toFloat() + phase * 0.22f
-                val amp = 0.25f + 0.75f * (0.5f + 0.5f * sin(phase * 2.5f + i * 0.65f))
-                drawLine(
-                    color = Color.White.copy(alpha = 0.82f),
-                    start = Offset(cx + cos(a) * rBase, cy + sin(a) * rBase),
-                    end = Offset(cx + cos(a) * (rBase + h * 0.21f * amp), cy + sin(a) * (rBase + h * 0.21f * amp)),
-                    strokeWidth = 3.5f,
-                    cap = StrokeCap.Round
-                )
-            }
-            // Readability bottom scrim
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f)),
-                    startY = h * 0.36f,
-                    endY = h
-                )
-            )
-        }
-
-        // Top-left crisp pill tag
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = Color.Black.copy(alpha = 0.42f),
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    Icons.Rounded.GraphicEq,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(13.dp)
-                )
-                Text(
-                    text = "Beat Demo · 124 BPM",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White
-                )
-            }
-        }
-
-        // Bottom caption + vibrant blue "Testar" pill button (matching Image 1)
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = gpuBadge.take(22),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.78f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "Mais inspiração para seu som",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Button(
-                onClick = onTryNow,
-                shape = RoundedCornerShape(20.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
-                modifier = Modifier
-                    .height(40.dp)
-                    .minimumInteractiveComponentSize()
-                    .testTag("hero_try_now_button")
-            ) {
-                Text("Testar", fontWeight = FontWeight.SemiBold)
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickShortcutItem(
-    icon: ImageVector,
-    label: String,
-    containerColor: Color,
-    tint: Color,
-    onClick: () -> Unit,
-    testTag: String
-) {
-    Column(
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .width(74.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp)
-            .testTag(testTag),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(containerColor),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(22.dp)
-            )
-        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 @Composable
-private fun TrendingTemplateCard(
-    item: HomeTemplateItem,
-    onClick: () -> Unit,
-    testTag: String
-) {
-    Box(
-        modifier = Modifier
-            .width(126.dp)
-            .height(142.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
-            .testTag(testTag)
-    ) {
-        TemplateArtworkCanvas(
-            styleIndex = item.styleIndex,
-            modifier = Modifier.fillMaxSize()
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(8.dp)
-                .size(26.dp)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.45f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Rounded.PlayArrow,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(10.dp)
-        ) {
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1
-            )
-            Text(
-                text = item.subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.80f),
-                maxLines = 1
-            )
-        }
-    }
-}
-
-@Composable
-private fun ReferenceProjectCard(
+private fun ProjectGridCard(
     project: ProjectStore.Project,
     thumb: Bitmap?,
     onOpen: () -> Unit,
@@ -808,9 +587,10 @@ private fun ReferenceProjectCard(
     onDelete: () -> Unit
 ) {
     val studio = LocalStudioPalette.current
+    val s = LocalStudioStrings.current
     var menuOpen by remember { mutableStateOf(false) }
-    val relTime = remember(project.updatedAt) {
-        if (project.updatedAt <= 0L) "Agora"
+    val relTime = remember(project.updatedAt, s.now) {
+        if (project.updatedAt <= 0L) s.now
         else DateUtils.getRelativeTimeSpanString(
             project.updatedAt,
             System.currentTimeMillis(),
@@ -848,7 +628,6 @@ private fun ReferenceProjectCard(
                 )
             }
 
-            // Overflow dots badge on top-right (exact match to Image 2)
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -864,7 +643,7 @@ private fun ReferenceProjectCard(
                     ) {
                         Icon(
                             Icons.Rounded.MoreHoriz,
-                            contentDescription = "Opções do projeto",
+                            contentDescription = s.projectOptionsCd,
                             tint = Color.White,
                             modifier = Modifier.size(18.dp)
                         )
@@ -875,7 +654,7 @@ private fun ReferenceProjectCard(
                     onDismissRequest = { menuOpen = false }
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Renomear") },
+                        text = { Text(s.rename) },
                         leadingIcon = { Icon(Icons.Rounded.DriveFileRenameOutline, contentDescription = null) },
                         onClick = {
                             menuOpen = false
@@ -883,7 +662,7 @@ private fun ReferenceProjectCard(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Duplicar") },
+                        text = { Text(s.duplicate) },
                         leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
                         onClick = {
                             menuOpen = false
@@ -891,7 +670,7 @@ private fun ReferenceProjectCard(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Excluir") },
+                        text = { Text(s.delete) },
                         leadingIcon = {
                             Icon(
                                 Icons.Rounded.DeleteOutline,
@@ -907,7 +686,6 @@ private fun ReferenceProjectCard(
                 }
             }
 
-            // Duration & Ratio pill bottom-left
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -973,13 +751,14 @@ private fun ReferenceProjectCard(
 
 @Composable
 private fun EmptyProjectsCard(
-    hasAnyProjects: Boolean,
     onCreateFirst: () -> Unit
 ) {
     val studio = LocalStudioPalette.current
+    val s = LocalStudioStrings.current
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.90f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
             .fillMaxWidth()
             .border(1.dp, studio.hairline, RoundedCornerShape(24.dp))
@@ -1006,122 +785,23 @@ private fun EmptyProjectsCard(
                 )
             }
             Text(
-                text = if (hasAnyProjects) "Nenhum resultado" else stringResource(R.string.empty_projects_title),
+                text = s.emptyProjectsTitle,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = if (hasAnyProjects) "Tente outro termo de busca." else stringResource(R.string.empty_projects_desc),
+                text = s.emptyProjectsDesc,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
             )
-            if (!hasAnyProjects) {
-                Button(
-                    onClick = onCreateFirst,
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Text(stringResource(R.string.empty_projects_cta))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeFloatingBottomBar(
-    activeIndex: Int,
-    onSelectHome: () -> Unit,
-    onSelectTemplates: () -> Unit,
-    onCreateClick: () -> Unit,
-    onSelectEffects: () -> Unit,
-    onSelectProfile: () -> Unit
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 3.dp,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BottomNavIcon(
-                icon = if (activeIndex == 0) Icons.Rounded.Home else Icons.Outlined.Home,
-                label = "Início",
-                active = activeIndex == 0,
-                onClick = onSelectHome
-            )
-            BottomNavIcon(
-                icon = if (activeIndex == 1) Icons.Rounded.GridView else Icons.Outlined.GridView,
-                label = "Templates",
-                active = activeIndex == 1,
-                onClick = onSelectTemplates
-            )
-
-            // Material You Floating Action Button in center slot
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .shadow(6.dp, RoundedCornerShape(18.dp))
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-                    .clickable(onClick = onCreateClick)
-                    .testTag("bottom_nav_create_button"),
-                contentAlignment = Alignment.Center
+            Button(
+                onClick = onCreateFirst,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.height(48.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = stringResource(R.string.action_create_project),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(28.dp)
-                )
+                Text(s.createFirst)
             }
-
-            BottomNavIcon(
-                icon = if (activeIndex == 3) Icons.Rounded.AutoAwesome else Icons.Outlined.AutoAwesome,
-                label = "Demo",
-                active = activeIndex == 3,
-                onClick = onSelectEffects
-            )
-            BottomNavIcon(
-                icon = if (activeIndex == 4) Icons.Rounded.Person else Icons.Outlined.Person,
-                label = "Perfil",
-                active = activeIndex == 4,
-                onClick = onSelectProfile
-            )
         }
-    }
-}
-
-@Composable
-private fun BottomNavIcon(
-    icon: ImageVector,
-    label: String,
-    active: Boolean,
-    onClick: () -> Unit
-) {
-    val pillBg = if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
-    val tint = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-    Box(
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(16.dp))
-            .background(pillBg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(22.dp)
-        )
     }
 }

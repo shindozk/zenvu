@@ -58,12 +58,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.zenvu.app.shindozk.R
 import com.zenvu.app.shindozk.data.EffectClip
+import com.zenvu.app.shindozk.ui.theme.LocalStudioStrings
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -75,6 +74,7 @@ fun EffectLibrarySheet(
     onAddEffect: (effectType: Int, fullTrack: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val s = LocalStudioStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var search by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableIntStateOf(0) }
@@ -91,11 +91,20 @@ fun EffectLibrarySheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f),
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        )
+                    )
+                )
                 .navigationBarsPadding()
                 .padding(horizontal = 18.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -106,7 +115,7 @@ fun EffectLibrarySheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${stringResource(R.string.effect_library_title)} (${effectIndices.size})",
+                    text = s.effectsLibraryTitle(effectIndices.size),
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -115,7 +124,7 @@ fun EffectLibrarySheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = if (applyFullTrack) "Faixa inteira" else "2,5 s no cursor",
+                        text = if (applyFullTrack) s.fullTrackLabel else s.cursorSpanLabel,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -131,8 +140,14 @@ fun EffectLibrarySheet(
                 value = search,
                 onValueChange = { search = it },
                 singleLine = true,
-                placeholder = { Text("Buscar efeito GPU…") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                placeholder = { Text(s.searchEffectPlaceholder) },
+                leadingIcon = {
+                    Icon(
+                        Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()

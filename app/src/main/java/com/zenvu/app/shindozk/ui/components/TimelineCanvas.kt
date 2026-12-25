@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,8 +44,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import com.zenvu.app.shindozk.data.EffectClip
 import com.zenvu.app.shindozk.ui.theme.JetBrainsMonoFont
 import com.zenvu.app.shindozk.ui.theme.LocalStudioPalette
+import com.zenvu.app.shindozk.ui.theme.LocalStudioStrings
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
@@ -77,12 +79,10 @@ private enum class TimelineDragTarget {
 }
 
 /**
- * Multi-track color-coded timeline matching the reference dark editor:
- * - Left fixed track icon gutter (♪ Audio, T Texto, ✦ Efeitos, ▣ Visual)
- * - Vivid electric blue audio track pill with live waveform & trim handles
- * - Vivid royal purple text overlay track pill (tap to open Text inspector)
- * - Color-coded effect clip pills + white circular "+" quick-add button
- * - Filmstrip-style visualizer media lane
+ * Linha do tempo estilo CapCut limpa por padrão:
+ * - Sem clipes ou textos de exemplo pré-preenchidos
+ * - Faixas vazias mostram convite sutil ("+ Adicionar áudio", "+ Adicionar texto", "+ Adicionar efeito")
+ * - Régua adaptativa com marcações maiores/menores, agulha com cápsula e edição magnética de clipes
  */
 @Composable
 fun CapCutTimeline(
@@ -90,8 +90,11 @@ fun CapCutTimeline(
     positionMs: Long,
     trimStartMs: Long,
     trimEndMs: Long,
+    hasAudio: Boolean,
+    showTextOverlay: Boolean,
     trackLabel: String,
     textOverlayLabel: String,
+    styleName: String,
     peaks: FloatArray,
     effectClips: List<EffectClip>,
     selectedEffectIndex: Int,
@@ -108,14 +111,15 @@ fun CapCutTimeline(
     modifier: Modifier = Modifier
 ) {
     val studio = LocalStudioPalette.current
+    val s = LocalStudioStrings.current
     val laneAudio = studio.laneAudio
     val laneText = studio.laneText
     val laneFx = studio.laneFx
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
 
-    val safeDuration = max(4000L, durationMs)
-    val effectiveTrimEnd = if (trimEndMs > trimStartMs + 500L) trimEndMs else safeDuration
+    val safeDuration = max(8000L, durationMs)
+    val effectiveTrimEnd = if (hasAudio && trimEndMs > trimStartMs + 500L) trimEndMs else safeDuration
 
     var scrollFraction by remember { mutableFloatStateOf(0f) }
     var dragTarget by remember { mutableStateOf(TimelineDragTarget.NONE) }
@@ -128,42 +132,53 @@ fun CapCutTimeline(
     val trackPadPx = with(density) { 8.dp.toPx() }
     val handleHitPx = with(density) { 24.dp.toPx() }
 
-    val rulerHeightDp = 22f
-    val audioTopDp = 28f
+    val rulerHeightDp = 24f
+    val mediaTopDp = 30f
+    val mediaHeightDp = 32f
+    val audioTopDp = 68f
     val audioHeightDp = 30f
-    val textTopDp = 64f
-    val textHeightDp = 28f
-    val fxTopDp = 98f
+    val fxTopDp = 104f
     val fxHeightDp = 28f
-    val mediaTopDp = 132f
-    val mediaHeightDp = 30f
+    val textTopDp = 138f
+    val textHeightDp = 26f
 
     val rulerHeightPx = with(density) { rulerHeightDp.dp.toPx() }
-    val audioTopPx = with(density) { audioTopDp.dp.toPx() }
-    val audioHeightPx = with(density) { audioHeightDp.dp.toPx() }
-    val textTopPx = with(density) { textTopDp.dp.toPx() }
-    val textHeightPx = with(density) { textHeightDp.dp.toPx() }
-    val fxTopPx = with(density) { fxTopDp.dp.toPx() }
-    val fxHeightPx = with(density) { fxHeightDp.dp.toPx() }
     val mediaTopPx = with(density) { mediaTopDp.dp.toPx() }
     val mediaHeightPx = with(density) { mediaHeightDp.dp.toPx() }
+    val audioTopPx = with(density) { audioTopDp.dp.toPx() }
+    val audioHeightPx = with(density) { audioHeightDp.dp.toPx() }
+    val fxTopPx = with(density) { fxTopDp.dp.toPx() }
+    val fxHeightPx = with(density) { fxHeightDp.dp.toPx() }
+    val textTopPx = with(density) { textTopDp.dp.toPx() }
+    val textHeightPx = with(density) { textHeightDp.dp.toPx() }
 
-    val clampedHeightDp = heightDp.coerceAtLeast(168f)
-    val trackBgEmpty = MaterialTheme.colorScheme.surfaceContainerHigh
+    val clampedHeightDp = heightDp.coerceAtLeast(174f)
+    val slotBgEmpty = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)
+    val slotBorderEmpty = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+    val slotTextMuted = MaterialTheme.colorScheme.onSurfaceVariant
     val rulerTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+    val rulerMinorTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)
     val rulerTextColor = MaterialTheme.colorScheme.onSurfaceVariant
     val playheadColor = MaterialTheme.colorScheme.onSurface
     val mediaStartColor = studio.laneMediaStart
     val mediaEndColor = studio.laneMediaEnd
+    val mediaContentColor = MaterialTheme.colorScheme.onPrimaryContainer
     val audioContent = studio.laneAudioContent
     val textContent = studio.laneTextContent
     val primaryContainerColor = MaterialTheme.colorScheme.primaryContainer
     val onPrimaryContainerColor = MaterialTheme.colorScheme.onPrimaryContainer
 
+    val dashStroke = remember(density) {
+        Stroke(
+            width = with(density) { 1.1.dp.toPx() },
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+        )
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .background(Color.Transparent)
     ) {
         // Subtle vertical drag handle to expand/shrink timeline deck
         Box(
@@ -174,7 +189,7 @@ fun CapCutTimeline(
                     detectDragGestures { change, dragAmount ->
                         change.consume()
                         val deltaDp = dragAmount.y / density.density
-                        onHeightChange((clampedHeightDp - deltaDp).coerceIn(168f, 232f))
+                        onHeightChange((clampedHeightDp - deltaDp).coerceIn(174f, 240f))
                     }
                 },
             contentAlignment = Alignment.Center
@@ -194,47 +209,51 @@ fun CapCutTimeline(
                 .height(clampedHeightDp.dp)
                 .padding(horizontal = 8.dp)
         ) {
-            // Left fixed track icon gutter (Image 1 signature!)
+            // Left fixed track icon gutter (ordered like CapCut: Visual -> Audio -> FX -> Text)
             Box(
                 modifier = Modifier
                     .width(36.dp)
                     .fillMaxHeight()
             ) {
                 TrackIconBadge(
-                    icon = Icons.Rounded.MusicNote,
-                    contentDescription = "Faixa de áudio",
-                    activeTint = laneAudio,
+                    icon = Icons.Rounded.GraphicEq,
+                    contentDescription = s.timelineVisualizerPrefix(styleName),
+                    activeTint = MaterialTheme.colorScheme.primary,
+                    active = true,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = audioTopDp.dp)
+                        .padding(top = (mediaTopDp + 2f).dp)
+                        .clickable { onTrackTap(1) }
+                )
+                TrackIconBadge(
+                    icon = Icons.Rounded.MusicNote,
+                    contentDescription = s.dockTools[0],
+                    activeTint = laneAudio,
+                    active = hasAudio,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = (audioTopDp + 1f).dp)
                         .clickable { onTrackTap(0) }
                 )
                 TrackIconBadge(
-                    icon = Icons.Rounded.TextFields,
-                    contentDescription = "Faixa de texto",
-                    activeTint = laneText,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = textTopDp.dp)
-                        .clickable { onTrackTap(3) }
-                )
-                TrackIconBadge(
                     icon = Icons.Rounded.AutoAwesome,
-                    contentDescription = "Faixa de efeitos",
+                    contentDescription = s.dockTools[2],
                     activeTint = laneFx,
+                    active = effectClips.isNotEmpty(),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = fxTopDp.dp)
                         .clickable { onTrackTap(2) }
                 )
                 TrackIconBadge(
-                    icon = Icons.Rounded.GraphicEq,
-                    contentDescription = "Faixa do visualizer",
-                    activeTint = MaterialTheme.colorScheme.primary,
+                    icon = Icons.Rounded.TextFields,
+                    contentDescription = s.dockTools[3],
+                    activeTint = laneText,
+                    active = showTextOverlay,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = mediaTopDp.dp)
-                        .clickable { onTrackTap(1) }
+                        .padding(top = (textTopDp - 1f).dp)
+                        .clickable { onTrackTap(3) }
                 )
             }
 
@@ -248,7 +267,7 @@ fun CapCutTimeline(
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("timeline_canvas")
-                        .semantics { contentDescription = "Linha do tempo multi-faixas" }
+                        .semantics { contentDescription = "Linha do tempo estilo CapCut" }
                         .pointerInput(safeDuration, zoom, scrollFraction) {
                             detectTransformGestures { _, pan, gestureZoom, _ ->
                                 if (abs(gestureZoom - 1f) > 0.02f) {
@@ -262,7 +281,7 @@ fun CapCutTimeline(
                                 }
                             }
                         }
-                        .pointerInput(safeDuration, zoom, scrollFraction, effectClips) {
+                        .pointerInput(safeDuration, zoom, scrollFraction, effectClips, hasAudio, showTextOverlay) {
                             detectTapGestures { offset ->
                                 val viewW = max(1f, size.width - trackPadPx * 2f)
                                 val totalW = viewW * zoom
@@ -271,6 +290,9 @@ fun CapCutTimeline(
 
                                 val tapMs = xToMs(offset.x)
                                 when {
+                                    offset.y in audioTopPx..(audioTopPx + audioHeightPx) && !hasAudio -> {
+                                        onTrackTap(0)
+                                    }
                                     offset.y in textTopPx..(textTopPx + textHeightPx) -> {
                                         onTrackTap(3)
                                     }
@@ -278,6 +300,8 @@ fun CapCutTimeline(
                                         val hitIdx = effectClips.indexOfLast { tapMs in it.startMs..it.endMs }
                                         if (hitIdx >= 0) {
                                             onSelectEffect(hitIdx)
+                                        } else if (effectClips.isEmpty()) {
+                                            onAddEffectClick()
                                         } else {
                                             onSelectEffect(-1)
                                             onSeek(tapMs)
@@ -290,7 +314,7 @@ fun CapCutTimeline(
                                 }
                             }
                         }
-                        .pointerInput(safeDuration, zoom, scrollFraction, effectClips, trimStartMs, effectiveTrimEnd) {
+                        .pointerInput(safeDuration, zoom, scrollFraction, effectClips, trimStartMs, effectiveTrimEnd, hasAudio) {
                             detectDragGestures(
                                 onDragStart = { start ->
                                     val viewW = max(1f, size.width - trackPadPx * 2f)
@@ -303,7 +327,7 @@ fun CapCutTimeline(
                                     dragClipIndex = -1
                                     currentClipsBuffer = effectClips
 
-                                    if (start.y in audioTopPx..(audioTopPx + audioHeightPx)) {
+                                    if (hasAudio && start.y in audioTopPx..(audioTopPx + audioHeightPx)) {
                                         val lx = msToX(trimStartMs)
                                         val rx = msToX(effectiveTrimEnd)
                                         if (abs(start.x - lx) <= handleHitPx) {
@@ -351,7 +375,10 @@ fun CapCutTimeline(
                                         TimelineDragTarget.EFFECT_MOVE -> {
                                             if (dragClipIndex in currentClipsBuffer.indices) {
                                                 val span = initialClipEnd - initialClipStart
-                                                val ns = (initialClipStart + deltaMs).coerceIn(0L, safeDuration - span)
+                                                var ns = (initialClipStart + deltaMs).coerceIn(0L, safeDuration - span)
+                                                // Subtle magnetic snap near current playhead
+                                                val snapThresholdMs = (safeDuration / 80L).coerceIn(90L, 450L)
+                                                if (abs(ns - positionMs) <= snapThresholdMs) ns = positionMs.coerceIn(0L, safeDuration - span)
                                                 val mut = currentClipsBuffer.toMutableList()
                                                 mut[dragClipIndex] = mut[dragClipIndex].copy(startMs = ns, endMs = ns + span)
                                                 currentClipsBuffer = mut
@@ -399,21 +426,38 @@ fun CapCutTimeline(
                     val originX = trackPadPx - scrollFraction * totalW
                     fun msToX(ms: Long): Float = originX + (ms.toFloat() / safeDuration) * totalW
 
-                    // Time ruler (00:00  |  00:05  |  00:10 ...)
+                    // Crisp Time Ruler with major & minor ticks
+                    val visibleSpan = safeDuration / zoom
                     val stepMs = when {
-                        safeDuration / zoom <= 15_000L -> 2_000L
-                        safeDuration / zoom <= 45_000L -> 5_000L
-                        else -> 10_000L
+                        visibleSpan <= 12_000L -> 2_000L
+                        visibleSpan <= 45_000L -> 5_000L
+                        visibleSpan <= 120_000L -> 15_000L
+                        else -> 30_000L
                     }
+                    val minorStepMs = stepMs / 4L
+                    var mt = 0L
+                    while (mt <= safeDuration) {
+                        val mtx = msToX(mt)
+                        if (mtx in -8f..(w + 8f) && mt % stepMs != 0L) {
+                            drawLine(
+                                color = rulerMinorTickColor,
+                                start = Offset(mtx, rulerHeightPx - 4f),
+                                end = Offset(mtx, rulerHeightPx - 1f),
+                                strokeWidth = 1f
+                            )
+                        }
+                        mt += minorStepMs
+                    }
+
                     var tMs = 0L
                     while (tMs <= safeDuration) {
                         val tx = msToX(tMs)
                         if (tx in -24f..(w + 24f)) {
                             drawLine(
                                 color = rulerTickColor,
-                                start = Offset(tx, rulerHeightPx - 7f),
+                                start = Offset(tx, rulerHeightPx - 8f),
                                 end = Offset(tx, rulerHeightPx - 1f),
-                                strokeWidth = 1.4f
+                                strokeWidth = 1.5f
                             )
                             drawText(
                                 textMeasurer = textMeasurer,
@@ -428,160 +472,241 @@ fun CapCutTimeline(
                         }
                         tMs += stepMs
                     }
-
-                    // 1) Audio Track Pill (Material You primary lane)
-                    val trimX0 = msToX(trimStartMs)
-                    val trimX1 = msToX(effectiveTrimEnd)
-                    val audioW = max(18f, trimX1 - trimX0)
-                    drawRoundRect(
-                        color = trackBgEmpty,
-                        topLeft = Offset(msToX(0L), audioTopPx),
-                        size = Size(max(12f, msToX(safeDuration) - msToX(0L)), audioHeightPx),
-                        cornerRadius = CornerRadius(16f, 16f)
+                    drawLine(
+                        color = rulerMinorTickColor,
+                        start = Offset(0f, rulerHeightPx),
+                        end = Offset(w, rulerHeightPx),
+                        strokeWidth = 1f
                     )
-                    drawRoundRect(
-                        color = laneAudio,
-                        topLeft = Offset(trimX0, audioTopPx),
-                        size = Size(audioW, audioHeightPx),
-                        cornerRadius = CornerRadius(16f, 16f)
-                    )
-                    // Subtle waveform inside the audio pill
-                    val nPeaks = peaks.size
-                    if (nPeaks > 0) {
-                        val stepW = totalW / nPeaks
-                        val midY = audioTopPx + audioHeightPx * 0.54f
-                        val maxAmp = audioHeightPx * 0.34f
-                        for (i in 0 until nPeaks) {
-                            val px = originX + (i + 0.5f) * stepW
-                            if (px < trimX0 + 6f || px > trimX1 - 6f) continue
-                            val amp = max(0.08f, peaks[i]) * maxAmp
-                            drawLine(
-                                color = audioContent.copy(alpha = 0.38f),
-                                start = Offset(px, midY - amp),
-                                end = Offset(px, midY + amp),
-                                strokeWidth = max(1.6f, stepW * 0.48f),
-                                cap = StrokeCap.Round
-                            )
-                        }
-                    }
-                    if (audioW > 64f) {
-                        drawText(
-                            textMeasurer = textMeasurer,
-                            text = trackLabel.take(22),
-                            topLeft = Offset(trimX0 + 12f, audioTopPx + 7f),
-                            style = TextStyle(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = audioContent
-                            )
-                        )
-                    }
-                    // Audio trim handle pips
-                    drawRoundRect(audioContent, Offset(trimX0, audioTopPx + 5f), Size(5f, audioHeightPx - 10f), CornerRadius(3f, 3f))
-                    drawRoundRect(audioContent, Offset(trimX1 - 5f, audioTopPx + 5f), Size(5f, audioHeightPx - 10f), CornerRadius(3f, 3f))
 
-                    // 2) Text/HUD Track Pill (Material You secondary lane)
                     val fullX0 = msToX(0L)
-                    val fullW = max(24f, msToX(safeDuration) - fullX0)
+                    val fullW = max(32f, msToX(safeDuration) - fullX0)
+
+                    // 1) Main Visualizer / Canvas Track (CapCut primary lane)
                     drawRoundRect(
-                        color = laneText,
-                        topLeft = Offset(fullX0, textTopPx),
-                        size = Size(fullW * 0.72f, textHeightPx),
-                        cornerRadius = CornerRadius(14f, 14f)
+                        brush = Brush.horizontalGradient(listOf(mediaStartColor, mediaEndColor)),
+                        topLeft = Offset(fullX0, mediaTopPx),
+                        size = Size(fullW, mediaHeightPx),
+                        cornerRadius = CornerRadius(12f, 12f)
                     )
-                    if (fullW * 0.72f > 56f) {
+                    if (fullW > 80f) {
                         drawText(
                             textMeasurer = textMeasurer,
-                            text = textOverlayLabel.ifBlank { "Título do vídeo" }.take(24),
-                            topLeft = Offset(fullX0 + 12f, textTopPx + 6f),
+                            text = s.timelineVisualizerPrefix(styleName),
+                            topLeft = Offset(fullX0 + 12f, mediaTopPx + 7f),
                             style = TextStyle(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = textContent
+                                color = mediaContentColor
                             )
                         )
                     }
 
-                    // 3) Effect Clips Lane (Material You tinted clips)
-                    drawRoundRect(
-                        color = trackBgEmpty,
-                        topLeft = Offset(fullX0, fxTopPx),
-                        size = Size(fullW, fxHeightPx),
-                        cornerRadius = CornerRadius(14f, 14f)
-                    )
-                    for (i in effectClips.indices) {
-                        val clip = effectClips[i]
-                        val cx0 = msToX(clip.startMs)
-                        val cx1 = msToX(clip.endMs)
-                        val cw = max(28f, cx1 - cx0)
-                        val col = Color(clip.colorInt())
-                        val isSelected = i == selectedEffectIndex
-
+                    // 2) Audio Track: active audio pill OR clean empty CapCut slot
+                    if (hasAudio) {
+                        val trimX0 = msToX(trimStartMs)
+                        val trimX1 = msToX(effectiveTrimEnd)
+                        val audioW = max(18f, trimX1 - trimX0)
                         drawRoundRect(
-                            color = col,
-                            topLeft = Offset(cx0, fxTopPx),
-                            size = Size(cw, fxHeightPx),
-                            cornerRadius = CornerRadius(14f, 14f)
+                            color = slotBgEmpty,
+                            topLeft = Offset(fullX0, audioTopPx),
+                            size = Size(fullW, audioHeightPx),
+                            cornerRadius = CornerRadius(12f, 12f)
                         )
-                        if (isSelected) {
-                            drawRoundRect(
-                                color = playheadColor,
-                                topLeft = Offset(cx0, fxTopPx),
-                                size = Size(cw, fxHeightPx),
-                                cornerRadius = CornerRadius(14f, 14f),
-                                style = Stroke(width = 2.4f)
-                            )
+                        drawRoundRect(
+                            color = laneAudio,
+                            topLeft = Offset(trimX0, audioTopPx),
+                            size = Size(audioW, audioHeightPx),
+                            cornerRadius = CornerRadius(12f, 12f)
+                        )
+                        val nPeaks = peaks.size
+                        if (nPeaks > 0) {
+                            val stepW = totalW / nPeaks
+                            val midY = audioTopPx + audioHeightPx * 0.54f
+                            val maxAmp = audioHeightPx * 0.34f
+                            for (i in 0 until nPeaks) {
+                                val px = originX + (i + 0.5f) * stepW
+                                if (px < trimX0 + 6f || px > trimX1 - 6f) continue
+                                val amp = max(0.08f, peaks[i]) * maxAmp
+                                drawLine(
+                                    color = audioContent.copy(alpha = 0.36f),
+                                    start = Offset(px, midY - amp),
+                                    end = Offset(px, midY + amp),
+                                    strokeWidth = max(1.6f, stepW * 0.48f),
+                                    cap = StrokeCap.Round
+                                )
+                            }
                         }
-                        if (cw > 42f) {
+                        if (audioW > 64f && trackLabel.isNotBlank()) {
                             drawText(
                                 textMeasurer = textMeasurer,
-                                text = clip.name(),
-                                topLeft = Offset(cx0 + 10f, fxTopPx + 6f),
+                                text = trackLabel.take(24),
+                                topLeft = Offset(trimX0 + 12f, audioTopPx + 7f),
                                 style = TextStyle(
                                     fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF101218)
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = audioContent
                                 )
                             )
                         }
-                    }
-
-                    // 4) Visual Media Filmstrip Lane (Material You container tonal gradient)
-                    val segCount = 6
-                    val segW = max(12f, (fullW - (segCount - 1) * 4f) / segCount)
-                    for (s in 0 until segCount) {
-                        val sx = fullX0 + s * (segW + 4f)
-                        val stripBrush = if (s % 2 == 0) {
-                            Brush.linearGradient(listOf(mediaStartColor, laneAudio.copy(alpha = 0.72f)))
-                        } else {
-                            Brush.linearGradient(listOf(mediaEndColor, laneFx.copy(alpha = 0.72f)))
-                        }
+                        drawRoundRect(audioContent, Offset(trimX0 + 2f, audioTopPx + 5f), Size(4f, audioHeightPx - 10f), CornerRadius(3f, 3f))
+                        drawRoundRect(audioContent, Offset(trimX1 - 6f, audioTopPx + 5f), Size(4f, audioHeightPx - 10f), CornerRadius(3f, 3f))
+                    } else {
                         drawRoundRect(
-                            brush = stripBrush,
-                            topLeft = Offset(sx, mediaTopPx),
-                            size = Size(segW, mediaHeightPx),
-                            cornerRadius = CornerRadius(8f, 8f)
+                            color = slotBgEmpty,
+                            topLeft = Offset(fullX0, audioTopPx),
+                            size = Size(fullW, audioHeightPx),
+                            cornerRadius = CornerRadius(12f, 12f)
+                        )
+                        drawRoundRect(
+                            color = slotBorderEmpty,
+                            topLeft = Offset(fullX0, audioTopPx),
+                            size = Size(fullW, audioHeightPx),
+                            cornerRadius = CornerRadius(12f, 12f),
+                            style = dashStroke
+                        )
+                        drawText(
+                            textMeasurer = textMeasurer,
+                            text = s.timelineAddAudio,
+                            topLeft = Offset(fullX0 + 14f, audioTopPx + 7f),
+                            style = TextStyle(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = slotTextMuted
+                            )
                         )
                     }
 
-                    // Playhead vertical line + top indicator
+                    // 3) Effect Clips Lane: active clips OR clean empty CapCut slot
+                    drawRoundRect(
+                        color = slotBgEmpty,
+                        topLeft = Offset(fullX0, fxTopPx),
+                        size = Size(fullW, fxHeightPx),
+                        cornerRadius = CornerRadius(12f, 12f)
+                    )
+                    if (effectClips.isEmpty()) {
+                        drawRoundRect(
+                            color = slotBorderEmpty,
+                            topLeft = Offset(fullX0, fxTopPx),
+                            size = Size(fullW, fxHeightPx),
+                            cornerRadius = CornerRadius(12f, 12f),
+                            style = dashStroke
+                        )
+                        drawText(
+                            textMeasurer = textMeasurer,
+                            text = s.timelineAddEffect,
+                            topLeft = Offset(fullX0 + 14f, fxTopPx + 6f),
+                            style = TextStyle(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = slotTextMuted
+                            )
+                        )
+                    } else {
+                        for (i in effectClips.indices) {
+                            val clip = effectClips[i]
+                            val cx0 = msToX(clip.startMs)
+                            val cx1 = msToX(clip.endMs)
+                            val cw = max(28f, cx1 - cx0)
+                            val col = Color(clip.colorInt())
+                            val isSelected = i == selectedEffectIndex
+
+                            drawRoundRect(
+                                color = col,
+                                topLeft = Offset(cx0, fxTopPx),
+                                size = Size(cw, fxHeightPx),
+                                cornerRadius = CornerRadius(12f, 12f)
+                            )
+                            if (isSelected) {
+                                drawRoundRect(
+                                    color = playheadColor,
+                                    topLeft = Offset(cx0, fxTopPx),
+                                    size = Size(cw, fxHeightPx),
+                                    cornerRadius = CornerRadius(12f, 12f),
+                                    style = Stroke(width = 2.4f)
+                                )
+                                drawRoundRect(playheadColor, Offset(cx0 + 3f, fxTopPx + 5f), Size(3.5f, fxHeightPx - 10f), CornerRadius(2f, 2f))
+                                drawRoundRect(playheadColor, Offset(cx0 + cw - 6.5f, fxTopPx + 5f), Size(3.5f, fxHeightPx - 10f), CornerRadius(2f, 2f))
+                            }
+                            if (cw > 42f) {
+                                drawText(
+                                    textMeasurer = textMeasurer,
+                                    text = clip.name(),
+                                    topLeft = Offset(cx0 + 10f, fxTopPx + 6f),
+                                    style = TextStyle(
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF101218)
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    // 4) Text Overlay Track: shown ONLY if showTextOverlay is enabled; else clean slot
+                    if (showTextOverlay && textOverlayLabel.isNotBlank()) {
+                        drawRoundRect(
+                            color = laneText,
+                            topLeft = Offset(fullX0, textTopPx),
+                            size = Size(fullW, textHeightPx),
+                            cornerRadius = CornerRadius(12f, 12f)
+                        )
+                        if (fullW > 56f) {
+                            drawText(
+                                textMeasurer = textMeasurer,
+                                text = textOverlayLabel.take(28),
+                                topLeft = Offset(fullX0 + 12f, textTopPx + 5f),
+                                style = TextStyle(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = textContent
+                                )
+                            )
+                        }
+                    } else {
+                        drawRoundRect(
+                            color = slotBgEmpty,
+                            topLeft = Offset(fullX0, textTopPx),
+                            size = Size(fullW, textHeightPx),
+                            cornerRadius = CornerRadius(12f, 12f)
+                        )
+                        drawRoundRect(
+                            color = slotBorderEmpty,
+                            topLeft = Offset(fullX0, textTopPx),
+                            size = Size(fullW, textHeightPx),
+                            cornerRadius = CornerRadius(12f, 12f),
+                            style = dashStroke
+                        )
+                        drawText(
+                            textMeasurer = textMeasurer,
+                            text = s.timelineAddText,
+                            topLeft = Offset(fullX0 + 14f, textTopPx + 5f),
+                            style = TextStyle(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = slotTextMuted
+                            )
+                        )
+                    }
+
+                    // Playhead vertical line + crisp top capsule indicator
                     val playX = msToX(positionMs).coerceIn(trackPadPx * 0.5f, w - trackPadPx * 0.5f)
                     drawLine(
                         color = playheadColor,
                         start = Offset(playX, rulerHeightPx - 2f),
-                        end = Offset(playX, minOf(h, mediaTopPx + mediaHeightPx + 6f)),
-                        strokeWidth = 2.2f
+                        end = Offset(playX, minOf(h, textTopPx + textHeightPx + 6f)),
+                        strokeWidth = 2.4f
                     )
-                    val tri = Path().apply {
+                    val headPath = Path().apply {
                         moveTo(playX - 6f, rulerHeightPx - 12f)
                         lineTo(playX + 6f, rulerHeightPx - 12f)
-                        lineTo(playX, rulerHeightPx - 2f)
+                        lineTo(playX, rulerHeightPx - 1f)
                         close()
                     }
-                    drawPath(tri, playheadColor)
+                    drawPath(headPath, playheadColor)
                 }
 
-                // Quick-add "+" pill floating on effects lane (Material You primaryContainer)
+                // Quick-add "+" pill floating on effects lane
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -597,7 +722,7 @@ fun CapCutTimeline(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
-                        contentDescription = "Adicionar efeito na timeline",
+                        contentDescription = s.timelineAddEffect,
                         tint = onPrimaryContainerColor,
                         modifier = Modifier.size(18.dp)
                     )
@@ -609,23 +734,26 @@ fun CapCutTimeline(
 
 @Composable
 private fun TrackIconBadge(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     contentDescription: String,
     activeTint: Color,
+    active: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val borderColor = if (active) activeTint.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    val iconColor = if (active) activeTint else MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         modifier = modifier
             .size(28.dp)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(1.dp, activeTint.copy(alpha = 0.55f), CircleShape),
+            .border(1.dp, borderColor, CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = activeTint,
+            tint = iconColor,
             modifier = Modifier.size(15.dp)
         )
     }

@@ -1,0 +1,107 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Optional signed-in Zenvu creator profile stored privately under the user's UID.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID matching the owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Creator display name."
+        },
+        "bio": {
+          "type": "string",
+          "description": "Short creator bio or studio signature."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional profile avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "CloudProject": {
+      "title": "CloudProject",
+      "description": "Synced Zenvu visualizer project configuration and metadata owned by the user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID."
+        },
+        "name": {
+          "type": "string",
+          "description": "Project display name."
+        },
+        "title": {
+          "type": "string",
+          "description": "Overlay title text."
+        },
+        "artist": {
+          "type": "string",
+          "description": "Overlay artist subtitle."
+        },
+        "style": {
+          "type": "integer",
+          "description": "Visualizer style index."
+        },
+        "aspectRatio": {
+          "type": "integer",
+          "description": "Project aspect ratio enum index."
+        },
+        "durationMs": {
+          "type": "integer",
+          "description": "Audio track duration in milliseconds."
+        },
+        "config": {
+          "type": "object",
+          "description": "Native Firestore map storing visualizer visual, particle, beat, text, and timeline effect clip settings."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "style",
+        "aspectRatio",
+        "durationMs",
+        "config",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only creator profile document."
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/CloudProject" },
+      "description": "Owner-only synced Zenvu studio projects."
+    }
+  }
+}

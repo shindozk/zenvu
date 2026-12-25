@@ -1,23 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Zenvu</string>
-    <string name="app_tagline">Estúdio de visualizers GPU em tempo real</string>
+    <string name="app_tagline">Real-time GPU visualizer studio</string>
     <string name="gpu_badge">GLES 3.0</string>
-    <string name="new_project_kicker">ESTÚDIO CRIATIVO</string>
-    <string name="new_project_title">Seu som em movimento.</string>
-    <string name="new_project_desc">Timeline estilo CapCut, shaders OpenGL ES 3.0 e exportação MP4 na galeria.</string>
-    <string name="action_create_project">Novo projeto</string>
+    <string name="new_project_kicker">CREATIVE STUDIO</string>
+    <string name="new_project_title">Start creating</string>
+    <string name="new_project_desc">CapCut-style timeline, OpenGL ES 3.0 shaders, and gallery MP4 export.</string>
+    <string name="action_create_project">New project</string>
     <string name="action_beat_demo">Beat Demo 124 BPM</string>
-    <string name="action_export">Exportar</string>
-    <string name="action_exporting">Exportando</string>
-    <string name="section_projects">Seus projetos</string>
-    <string name="empty_projects_title">Nenhum projeto ainda</string>
-    <string name="empty_projects_desc">Escolha uma música ou inicie o Beat Demo para criar seu visualizer.</string>
-    <string name="empty_projects_cta">Criar o primeiro</string>
-    <string name="settings_title">Configurações</string>
-    <string name="profile_title">Perfil</string>
-    <string name="export_title">Exportar vídeo</string>
-    <string name="exporting_title">Exportando vídeo</string>
-    <string name="audio_picker_title">Escolha um áudio</string>
-    <string name="effect_library_title">Biblioteca de efeitos</string>
+    <string name="action_export">Export</string>
+    <string name="action_exporting">Exporting</string>
+    <string name="section_projects">Your projects</string>
+    <string name="empty_projects_title">No projects yet</string>
+    <string name="empty_projects_desc">Tap New project or use AI Copilot to start with a clean timeline.</string>
+    <string name="empty_projects_cta">Create first</string>
+    <string name="settings_title">Settings</string>
+    <string name="profile_title">Profile</string>
+    <string name="export_title">Export video</string>
+    <string name="exporting_title">Exporting video</string>
+    <string name="audio_picker_title">Choose an audio track</string>
+    <string name="effect_library_title">Effects library</string>
 </resources>

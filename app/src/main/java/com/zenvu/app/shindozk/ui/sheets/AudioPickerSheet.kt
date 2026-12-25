@@ -52,15 +52,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import com.zenvu.app.shindozk.R
 import com.zenvu.app.shindozk.ui.components.formatMmSs
+import com.zenvu.app.shindozk.ui.theme.LocalStudioStrings
 import com.zenvu.app.shindozk.ui.viewmodel.AudioMediaItem
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -74,6 +74,7 @@ fun AudioPickerSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val s = LocalStudioStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by remember { mutableStateOf("") }
 
@@ -122,17 +123,26 @@ fun AudioPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f),
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        )
+                    )
+                )
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = stringResource(R.string.audio_picker_title),
+                text = s.audioPickerTitle,
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -151,7 +161,7 @@ fun AudioPickerSheet(
                 ) {
                     Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Arquivo", maxLines = 1)
+                    Text(s.fileLabel, maxLines = 1)
                 }
 
                 Button(
@@ -181,12 +191,12 @@ fun AudioPickerSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Listar músicas do aparelho",
+                            text = s.listDeviceAudioTitle,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Permita acesso à biblioteca de áudio para buscar suas músicas aqui, ou use \"Arquivo\" acima.",
+                            text = s.listDeviceAudioDesc,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -198,7 +208,7 @@ fun AudioPickerSheet(
                         ) {
                             Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Permitir biblioteca")
+                            Text(s.allowLibrary)
                         }
                     }
                 }
@@ -207,8 +217,14 @@ fun AudioPickerSheet(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     singleLine = true,
-                    placeholder = { Text("Buscar música ou artista…") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    placeholder = { Text(s.searchTrackPlaceholder) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -232,7 +248,7 @@ fun AudioPickerSheet(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Nenhuma faixa encontrada na biblioteca.",
+                            text = s.noAudioFound,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -286,7 +302,7 @@ fun AudioPickerSheet(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = item.artist.ifBlank { "Áudio local" },
+                                        text = item.artist.ifBlank { s.localAudioFallback },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,

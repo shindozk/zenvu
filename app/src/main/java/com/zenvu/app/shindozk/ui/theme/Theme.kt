@@ -2,9 +2,15 @@ package com.zenvu.app.shindozk.ui.theme
 
 import android.app.Activity
 import android.os.Build
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -15,7 +21,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -23,8 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
 /**
- * Tokens semânticos derivados exclusivamente do Material You (MaterialTheme.colorScheme),
- * mantendo contraste e adaptação automática ao papel de parede e ao tema claro/escuro do sistema.
+ * Semantic Material You studio tokens adapted automatically to wallpaper palette and dark/light mode.
  */
 @Immutable
 data class ZenvuStudioPalette(
@@ -77,20 +86,6 @@ val ZenvuShapes = Shapes(
     medium = RoundedCornerShape(16.dp),
     large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp)
-)
-
-val AccentNames = listOf(
-    "Material You",
-    "Azul Studio",
-    "Violeta Neon",
-    "Sunset Coral",
-    "Esmeralda"
-)
-
-val ThemeModeNames = listOf(
-    "Sistema",
-    "Escuro",
-    "Claro"
 )
 
 fun buildStudioColorScheme(accentIdx: Int, dark: Boolean): ColorScheme {
@@ -215,10 +210,79 @@ fun buildStudioColorScheme(accentIdx: Int, dark: Boolean): ColorScheme {
     }
 }
 
+/**
+ * Atmospheric Material You ambient color gradient backdrop matching the Home hero look,
+ * designed to give every page (Profile, Settings, Editor, Home) unified depth and warmth.
+ */
+@Composable
+fun ZenvuGradientBackdrop(
+    modifier: Modifier = Modifier,
+    intense: Boolean = false,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val tertiaryContainer = MaterialTheme.colorScheme.tertiaryContainer
+    val secondaryContainer = MaterialTheme.colorScheme.secondaryContainer
+    val background = MaterialTheme.colorScheme.background
+
+    val topAlpha = if (intense) 0.85f else 0.68f
+    val midAlpha = if (intense) 0.42f else 0.30f
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to primaryContainer.copy(alpha = topAlpha),
+                        0.32f to tertiaryContainer.copy(alpha = midAlpha),
+                        0.68f to secondaryContainer.copy(alpha = 0.16f),
+                        1.0f to background
+                    )
+                )
+            )
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primaryContainer.copy(alpha = if (intense) 0.44f else 0.32f),
+                        Color.Transparent
+                    ),
+                    center = Offset(w * 0.85f, h * 0.10f),
+                    radius = w * 0.85f
+                ),
+                radius = w * 0.85f,
+                center = Offset(w * 0.85f, h * 0.10f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        tertiaryContainer.copy(alpha = if (intense) 0.34f else 0.24f),
+                        Color.Transparent
+                    ),
+                    center = Offset(w * 0.14f, h * 0.28f),
+                    radius = w * 0.72f
+                ),
+                radius = w * 0.72f,
+                center = Offset(w * 0.14f, h * 0.28f)
+            )
+        }
+        CompositionLocalProvider(
+            LocalContentColor provides MaterialTheme.colorScheme.onBackground
+        ) {
+            content()
+        }
+    }
+}
+
 @Composable
 fun ZenvuTheme(
     accentIndex: Int = 0,
-    themeMode: Int = 0, // 0=Sistema, 1=Escuro, 2=Claro
+    themeMode: Int = 0, // 0=System, 1=Dark, 2=Light
+    languageCode: String = "auto",
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -229,7 +293,6 @@ fun ZenvuTheme(
     }
     val context = LocalContext.current
 
-    // Default accentIndex == 0 uses authentic Android 12+ Material You Dynamic Color!
     val colorScheme = if (accentIndex == 0 && Build.VERSION.SDK_INT >= 31) {
         if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else {
@@ -268,7 +331,14 @@ fun ZenvuTheme(
         isDark = useDark
     )
 
-    CompositionLocalProvider(LocalStudioPalette provides studioPalette) {
+    val effectiveLang = StudioLanguage.resolveEffectiveCode(languageCode)
+    val studioStrings = remember(effectiveLang) { studioStringsFor(effectiveLang) }
+
+    CompositionLocalProvider(
+        LocalStudioPalette provides studioPalette,
+        LocalStudioStrings provides studioStrings,
+        LocalContentColor provides colorScheme.onBackground
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = ZenvuTypography,

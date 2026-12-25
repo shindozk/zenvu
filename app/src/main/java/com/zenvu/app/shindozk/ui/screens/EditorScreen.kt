@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -82,12 +83,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.zenvu.app.shindozk.R
+import com.zenvu.app.shindozk.ai.AiProviderKind
 import com.zenvu.app.shindozk.data.Config
 import com.zenvu.app.shindozk.data.EffectClip
 import com.zenvu.app.shindozk.export.ExportProgressSnapshot
@@ -95,11 +95,14 @@ import com.zenvu.app.shindozk.export.ExportRunState
 import com.zenvu.app.shindozk.gpu.GlPreviewView
 import com.zenvu.app.shindozk.ui.components.CapCutTimeline
 import com.zenvu.app.shindozk.ui.components.formatMmSs
+import com.zenvu.app.shindozk.ui.sheets.AiAssistantSheet
 import com.zenvu.app.shindozk.ui.sheets.AudioPickerSheet
 import com.zenvu.app.shindozk.ui.sheets.EffectLibrarySheet
 import com.zenvu.app.shindozk.ui.sheets.ExportSheet
 import com.zenvu.app.shindozk.ui.theme.JetBrainsMonoFont
 import com.zenvu.app.shindozk.ui.theme.LocalStudioPalette
+import com.zenvu.app.shindozk.ui.theme.LocalStudioStrings
+import com.zenvu.app.shindozk.ui.theme.ZenvuGradientBackdrop
 import com.zenvu.app.shindozk.ui.viewmodel.ZenvuUiState
 import com.zenvu.app.shindozk.ui.viewmodel.ZenvuViewModel
 
@@ -108,6 +111,7 @@ fun EditorScreen(
     state: ZenvuUiState,
     exportSnapshot: ExportProgressSnapshot,
     openExportOnLaunch: Boolean,
+    openAiOnLaunch: Boolean = false,
     onAttachGlView: (GlPreviewView?) -> Unit,
     onRefreshSnapshot: () -> Unit,
     onBackToHome: () -> Unit,
@@ -144,19 +148,26 @@ fun EditorScreen(
     onClearLogo: () -> Unit,
     onStartExport: (Long) -> Unit,
     onCancelExport: () -> Unit,
-    onResetExportState: () -> Unit
+    onResetExportState: () -> Unit,
+    onSendAiMessage: (String) -> Unit,
+    onCancelAi: () -> Unit,
+    onClearAiChat: () -> Unit,
+    onSaveAiProviderConfig: (AiProviderKind, String, String, String) -> Unit,
+    onFetchAiProviderModels: (AiProviderKind, String, String, Boolean) -> Unit = { _, _, _, _ -> }
 ) {
     val studio = LocalStudioPalette.current
+    val s = LocalStudioStrings.current
     val haptic = LocalHapticFeedback.current
 
     var showAudioSheet by remember { mutableStateOf(false) }
     var showEffectLibrary by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(openExportOnLaunch) }
+    var showAiSheet by remember { mutableStateOf(openAiOnLaunch) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var renameDraft by remember(state.currentProject?.name) {
         mutableStateOf(state.currentProject?.name.orEmpty())
     }
-    var timelineHeightDp by remember { mutableFloatStateOf(172f) }
+    var timelineHeightDp by remember { mutableFloatStateOf(176f) }
 
     LaunchedEffect(openExportOnLaunch) {
         if (openExportOnLaunch) {
@@ -165,50 +176,58 @@ fun EditorScreen(
         }
     }
 
+    LaunchedEffect(openAiOnLaunch) {
+        if (openAiOnLaunch) {
+            showAiSheet = true
+        }
+    }
+
     BackHandler {
         when {
+            showAiSheet -> showAiSheet = false
             state.isFullscreen -> onSetFullscreen(false)
             state.activeTool >= 0 -> onSetActiveTool(-1)
             else -> onBackToHome()
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            if (!state.isFullscreen) {
-                EditorTopBar(
-                    ratioName = Config.RATIO_NAMES[state.config.aspectRatio.coerceIn(0, 2)],
-                    isFhd = state.config.export1080p,
-                    canUndo = state.canUndo,
-                    canRedo = state.canRedo,
-                    exportSnapshot = exportSnapshot,
-                    onBack = onBackToHome,
-                    onRatioClick = { onSetActiveTool(ZenvuViewModel.TOOL_FORMAT) },
-                    onUndo = onUndo,
-                    onRedo = onRedo,
-                    onExportClick = {
-                        onRefreshSnapshot()
-                        showExportSheet = true
-                    }
-                )
+    ZenvuGradientBackdrop(intense = false) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            topBar = {
+                if (!state.isFullscreen) {
+                    EditorTopBar(
+                        ratioName = Config.RATIO_NAMES[state.config.aspectRatio.coerceIn(0, 2)],
+                        isFhd = state.config.export1080p,
+                        canUndo = state.canUndo,
+                        canRedo = state.canRedo,
+                        exportSnapshot = exportSnapshot,
+                        onBack = onBackToHome,
+                        onRatioClick = { onSetActiveTool(ZenvuViewModel.TOOL_FORMAT) },
+                        onUndo = onUndo,
+                        onRedo = onRedo,
+                        onExportClick = {
+                            onRefreshSnapshot()
+                            showExportSheet = true
+                        }
+                    )
+                }
             }
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            // Large rounded live OpenGL ES 3.0 Preview Stage
-            BoxWithConstraints(
+        ) { innerPadding ->
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .background(MaterialTheme.colorScheme.background)
-                    .padding(horizontal = if (state.isFullscreen) 0.dp else 12.dp, vertical = if (state.isFullscreen) 0.dp else 6.dp),
-                contentAlignment = Alignment.Center
+                    .fillMaxSize()
+                    .padding(innerPadding)
             ) {
+                // Large rounded live OpenGL ES 3.0 Preview Stage
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = if (state.isFullscreen) 0.dp else 12.dp, vertical = if (state.isFullscreen) 0.dp else 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                 val aspect = state.config.getAspectFloat()
                 val containerAspect = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else aspect
                 val fitModifier = if (containerAspect > aspect) {
@@ -255,8 +274,61 @@ fun EditorScreen(
                         ) {
                             Icon(
                                 Icons.Rounded.FullscreenExit,
-                                contentDescription = "Sair da tela cheia",
+                                contentDescription = s.exitFullscreenCd,
                                 tint = Color.White
+                            )
+                        }
+                    }
+                }
+
+                // CapCut-style Floating AI Copilot Button at bottom-end of stage
+                if (!state.isFullscreen) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = if (state.isAiThinking) {
+                            MaterialTheme.colorScheme.tertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        },
+                        contentColor = if (state.isAiThinking) {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        },
+                        shadowElevation = 6.dp,
+                        tonalElevation = 4.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 4.dp, bottom = 4.dp)
+                            .minimumInteractiveComponentSize()
+                            .border(
+                                1.2.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                RoundedCornerShape(24.dp)
+                            )
+                            .clip(RoundedCornerShape(24.dp))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showAiSheet = true
+                            }
+                            .testTag("editor_ai_fab")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = s.aiCopilotTitle,
+                                tint = if (state.isAiThinking) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (state.isAiThinking) s.aiFabThinking else s.aiFabIdle,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (state.isAiThinking) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
                     }
@@ -276,7 +348,8 @@ fun EditorScreen(
                 // Material You Rounded-top Editing Deck
                 Surface(
                     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     tonalElevation = 2.dp,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -289,7 +362,7 @@ fun EditorScreen(
                     ) {
                         // Centered Play/Pause + Timecode & Project Rename pill + Quick Action Strip
                         EditorDeckHeader(
-                            projectName = state.currentProject?.name.orEmpty().ifBlank { "Projeto Zenvu" },
+                            projectName = state.currentProject?.name.orEmpty().ifBlank { s.defaultProjectName },
                             positionMs = state.positionMs,
                             durationMs = state.durationMs,
                             isPlaying = state.isPlaying,
@@ -322,14 +395,22 @@ fun EditorScreen(
                             }
                         )
 
-                        // Color-Coded Multi-Track Timeline (Image 1 signature!)
+                        // Clean CapCut-style Multi-Track Timeline (clean by default, zero example clutter)
+                        val textOverlayFormatted = listOf(state.config.titleText, state.config.artistText)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · ")
+                        val styleTitle = Config.STYLE_NAMES.getOrElse(state.config.style) { "NCS Radial" }
+
                         CapCutTimeline(
                             durationMs = state.durationMs,
                             positionMs = state.positionMs,
                             trimStartMs = state.trimStartMs,
                             trimEndMs = state.trimEndMs,
-                            trackLabel = state.trackTitle.ifBlank { "Beat Demo" },
-                            textOverlayLabel = "${state.config.titleText} · ${state.config.artistText}",
+                            hasAudio = state.hasAudio || state.isDemo,
+                            showTextOverlay = state.config.showText,
+                            trackLabel = state.trackTitle,
+                            textOverlayLabel = textOverlayFormatted,
+                            styleName = styleTitle,
                             peaks = state.timelinePeaks,
                             effectClips = state.effectClips,
                             selectedEffectIndex = state.selectedEffectIndex,
@@ -391,6 +472,7 @@ fun EditorScreen(
             }
         }
     }
+    }
 
     if (showAudioSheet) {
         AudioPickerSheet(
@@ -408,6 +490,22 @@ fun EditorScreen(
             previewSnapshot = state.previewSnapshot,
             onAddEffect = onAddEffect,
             onDismiss = { showEffectLibrary = false }
+        )
+    }
+
+    if (showAiSheet) {
+        AiAssistantSheet(
+            aiPrefs = state.aiPrefs,
+            providerModels = state.aiProviderModels,
+            messages = state.aiMessages,
+            isThinking = state.isAiThinking,
+            statusText = state.aiStatusText,
+            onSendMessage = onSendAiMessage,
+            onCancelAi = onCancelAi,
+            onClearChat = onClearAiChat,
+            onSaveProviderConfig = onSaveAiProviderConfig,
+            onFetchProviderModels = onFetchAiProviderModels,
+            onDismiss = { showAiSheet = false }
         )
     }
 
@@ -436,13 +534,13 @@ fun EditorScreen(
     if (showRenameDialog) {
         AlertDialog(
             onDismissRequest = { showRenameDialog = false },
-            title = { Text("Renomear projeto") },
+            title = { Text(s.renameProject) },
             text = {
                 OutlinedTextField(
                     value = renameDraft,
                     onValueChange = { renameDraft = it },
                     singleLine = true,
-                    label = { Text("Nome") },
+                    label = { Text(s.projectNameLabel) },
                     modifier = Modifier.fillMaxWidth()
                 )
             },
@@ -451,12 +549,12 @@ fun EditorScreen(
                     onRenameCurrentProject(renameDraft)
                     showRenameDialog = false
                 }) {
-                    Text("Salvar")
+                    Text(s.save)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showRenameDialog = false }) {
-                    Text("Cancelar")
+                    Text(s.cancel)
                 }
             }
         )
@@ -477,6 +575,7 @@ private fun EditorTopBar(
     onExportClick: () -> Unit
 ) {
     val studio = LocalStudioPalette.current
+    val s = LocalStudioStrings.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -496,7 +595,7 @@ private fun EditorTopBar(
             ) {
                 Icon(
                     Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Voltar aos projetos",
+                    contentDescription = s.back,
                     tint = MaterialTheme.colorScheme.onBackground
                 )
             }
@@ -504,7 +603,7 @@ private fun EditorTopBar(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f))
                     .border(1.dp, studio.hairline, RoundedCornerShape(18.dp))
                     .padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -516,7 +615,7 @@ private fun EditorTopBar(
                 ) {
                     Icon(
                         Icons.AutoMirrored.Rounded.Undo,
-                        contentDescription = "Desfazer",
+                        contentDescription = "Undo",
                         tint = if (canUndo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
                         modifier = Modifier.size(19.dp)
                     )
@@ -528,7 +627,7 @@ private fun EditorTopBar(
                 ) {
                     Icon(
                         Icons.AutoMirrored.Rounded.Redo,
-                        contentDescription = "Refazer",
+                        contentDescription = "Redo",
                         tint = if (canRedo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
                         modifier = Modifier.size(19.dp)
                     )
@@ -541,7 +640,7 @@ private fun EditorTopBar(
             modifier = Modifier
                 .minimumInteractiveComponentSize()
                 .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f))
                 .border(1.dp, studio.hairline, RoundedCornerShape(16.dp))
                 .clickable(onClick = onRatioClick)
                 .padding(horizontal = 12.dp, vertical = 7.dp)
@@ -557,7 +656,7 @@ private fun EditorTopBar(
             )
             Icon(
                 Icons.Rounded.KeyboardArrowDown,
-                contentDescription = "Alterar formato",
+                contentDescription = s.videoAspectRatio,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(15.dp)
             )
@@ -579,7 +678,7 @@ private fun EditorTopBar(
                 .testTag("export_button")
         ) {
             Text(
-                text = if (isRunning) "${exportSnapshot.percent}%" else stringResource(R.string.action_export),
+                text = if (isRunning) "${exportSnapshot.percent}%" else s.exportBtn,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -604,6 +703,7 @@ private fun EditorDeckHeader(
     onFullscreen: () -> Unit
 ) {
     val studio = LocalStudioPalette.current
+    val s = LocalStudioStrings.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -638,7 +738,7 @@ private fun EditorDeckHeader(
                 )
                 Icon(
                     imageVector = Icons.Rounded.Edit,
-                    contentDescription = "Renomear projeto",
+                    contentDescription = s.renameProject,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(14.dp)
                 )
@@ -656,7 +756,7 @@ private fun EditorDeckHeader(
             ) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (isPlaying) "Pausar" else "Reproduzir",
+                    contentDescription = if (isPlaying) s.pauseCd else s.playCd,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(20.dp)
                 )
@@ -688,7 +788,7 @@ private fun EditorDeckHeader(
             ) {
                 Icon(
                     Icons.Rounded.ContentCut,
-                    contentDescription = "Dividir efeito",
+                    contentDescription = s.splitFxCd,
                     tint = if (hasSelection) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                     modifier = Modifier.size(19.dp)
                 )
@@ -700,7 +800,7 @@ private fun EditorDeckHeader(
             ) {
                 Icon(
                     Icons.Rounded.DeleteOutline,
-                    contentDescription = "Excluir efeito",
+                    contentDescription = s.deleteFxCd,
                     tint = if (hasSelection) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline,
                     modifier = Modifier.size(19.dp)
                 )
@@ -712,7 +812,7 @@ private fun EditorDeckHeader(
             ) {
                 Icon(
                     Icons.Rounded.ContentCopy,
-                    contentDescription = "Duplicar efeito",
+                    contentDescription = s.duplicateFxCd,
                     tint = if (hasSelection) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
                     modifier = Modifier.size(19.dp)
                 )
@@ -720,7 +820,7 @@ private fun EditorDeckHeader(
             IconButton(onClick = onZoomOut) {
                 Icon(
                     Icons.Rounded.ZoomOut,
-                    contentDescription = "Diminuir zoom da timeline",
+                    contentDescription = s.zoomOutCd,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(19.dp)
                 )
@@ -728,7 +828,7 @@ private fun EditorDeckHeader(
             IconButton(onClick = onZoomIn) {
                 Icon(
                     Icons.Rounded.ZoomIn,
-                    contentDescription = "Aumentar zoom da timeline",
+                    contentDescription = s.zoomInCd,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(19.dp)
                 )
@@ -739,7 +839,7 @@ private fun EditorDeckHeader(
             ) {
                 Icon(
                     Icons.Rounded.Fullscreen,
-                    contentDescription = "Tela cheia",
+                    contentDescription = s.fullscreenCd,
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(20.dp)
                 )
@@ -761,15 +861,16 @@ private fun EditorCircularToolDock(
     onSelectTool: (Int) -> Unit
 ) {
     val studio = LocalStudioPalette.current
-    val items = remember {
+    val s = LocalStudioStrings.current
+    val items = remember(s) {
         listOf(
-            CircularDockTool(ZenvuViewModel.TOOL_VISUAL, "Estilo", Icons.Rounded.Layers),
-            CircularDockTool(ZenvuViewModel.TOOL_AUDIO, "Áudio", Icons.Rounded.MusicNote),
-            CircularDockTool(ZenvuViewModel.TOOL_EFFECTS, "Efeitos", Icons.Rounded.AutoAwesome),
-            CircularDockTool(ZenvuViewModel.TOOL_TEXT, "Texto", Icons.Rounded.TextFields),
-            CircularDockTool(ZenvuViewModel.TOOL_BG, "Fundo", Icons.Rounded.Palette),
-            CircularDockTool(ZenvuViewModel.TOOL_LOGO, "Marca", Icons.Rounded.Verified),
-            CircularDockTool(ZenvuViewModel.TOOL_FORMAT, "Formato", Icons.Rounded.AspectRatio)
+            CircularDockTool(ZenvuViewModel.TOOL_VISUAL, s.dockTools[1], Icons.Rounded.Layers),
+            CircularDockTool(ZenvuViewModel.TOOL_AUDIO, s.dockTools[0], Icons.Rounded.MusicNote),
+            CircularDockTool(ZenvuViewModel.TOOL_EFFECTS, s.dockTools[2], Icons.Rounded.AutoAwesome),
+            CircularDockTool(ZenvuViewModel.TOOL_TEXT, s.dockTools[3], Icons.Rounded.TextFields),
+            CircularDockTool(ZenvuViewModel.TOOL_BG, s.dockTools[4], Icons.Rounded.Palette),
+            CircularDockTool(ZenvuViewModel.TOOL_LOGO, s.dockTools[5], Icons.Rounded.Verified),
+            CircularDockTool(ZenvuViewModel.TOOL_FORMAT, s.dockTools[6], Icons.Rounded.AspectRatio)
         )
     }
 
