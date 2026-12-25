@@ -13,7 +13,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -38,11 +40,13 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.TextFields
@@ -51,6 +55,7 @@ import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -74,6 +79,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -91,6 +98,7 @@ import com.zenvu.app.shindozk.ui.components.formatMmSs
 import com.zenvu.app.shindozk.ui.sheets.AudioPickerSheet
 import com.zenvu.app.shindozk.ui.sheets.EffectLibrarySheet
 import com.zenvu.app.shindozk.ui.sheets.ExportSheet
+import com.zenvu.app.shindozk.ui.theme.JetBrainsMonoFont
 import com.zenvu.app.shindozk.ui.theme.LocalStudioPalette
 import com.zenvu.app.shindozk.ui.viewmodel.ZenvuUiState
 import com.zenvu.app.shindozk.ui.viewmodel.ZenvuViewModel
@@ -119,6 +127,10 @@ fun EditorScreen(
     onSetTimelineZoom: (Float) -> Unit,
     onSetActiveTool: (Int) -> Unit,
     onSetFullscreen: (Boolean) -> Unit,
+    onApplyPreset: (Int) -> Unit,
+    onRandomizeVisual: () -> Unit,
+    onResetVisual: () -> Unit,
+    onApplyEffectCombo: (Int) -> Unit,
     onUpdateConfig: (Boolean, (Config) -> Unit) -> Unit,
     onRequestAudioLibrary: () -> Unit,
     onPickAudioUri: (Uri) -> Unit,
@@ -135,6 +147,7 @@ fun EditorScreen(
     onResetExportState: () -> Unit
 ) {
     val studio = LocalStudioPalette.current
+    val haptic = LocalHapticFeedback.current
 
     var showAudioSheet by remember { mutableStateOf(false) }
     var showEffectLibrary by remember { mutableStateOf(false) }
@@ -143,7 +156,7 @@ fun EditorScreen(
     var renameDraft by remember(state.currentProject?.name) {
         mutableStateOf(state.currentProject?.name.orEmpty())
     }
-    var timelineHeightDp by remember { mutableFloatStateOf(158f) }
+    var timelineHeightDp by remember { mutableFloatStateOf(172f) }
 
     LaunchedEffect(openExportOnLaunch) {
         if (openExportOnLaunch) {
@@ -152,7 +165,6 @@ fun EditorScreen(
         }
     }
 
-    // Sub-screen BackHandlers for fullscreen, active tool drawer, and project exit
     BackHandler {
         when {
             state.isFullscreen -> onSetFullscreen(false)
@@ -162,34 +174,23 @@ fun EditorScreen(
     }
 
     Scaffold(
-        containerColor = studio.canvasObsidian,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             if (!state.isFullscreen) {
                 EditorTopBar(
-                    projectName = state.currentProject?.name ?: "Projeto",
                     ratioName = Config.RATIO_NAMES[state.config.aspectRatio.coerceIn(0, 2)],
+                    isFhd = state.config.export1080p,
                     canUndo = state.canUndo,
                     canRedo = state.canRedo,
                     exportSnapshot = exportSnapshot,
                     onBack = onBackToHome,
-                    onTitleClick = {
-                        renameDraft = state.currentProject?.name.orEmpty()
-                        showRenameDialog = true
-                    },
+                    onRatioClick = { onSetActiveTool(ZenvuViewModel.TOOL_FORMAT) },
                     onUndo = onUndo,
                     onRedo = onRedo,
                     onExportClick = {
                         onRefreshSnapshot()
                         showExportSheet = true
                     }
-                )
-            }
-        },
-        bottomBar = {
-            if (!state.isFullscreen) {
-                EditorToolDock(
-                    activeTool = state.activeTool,
-                    onSelectTool = onSetActiveTool
                 )
             }
         }
@@ -199,13 +200,13 @@ fun EditorScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Live OpenGL ES 3.0 Preview Stage
-            androidx.compose.foundation.layout.BoxWithConstraints(
+            // Large rounded live OpenGL ES 3.0 Preview Stage
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .background(Color(0xFF050609))
-                    .padding(if (state.isFullscreen) 0.dp else 10.dp),
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(horizontal = if (state.isFullscreen) 0.dp else 12.dp, vertical = if (state.isFullscreen) 0.dp else 6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 val aspect = state.config.getAspectFloat()
@@ -221,12 +222,12 @@ fun EditorScreen(
                 }
                 Box(
                     modifier = fitModifier
-                        .clip(RoundedCornerShape(if (state.isFullscreen) 0.dp else 16.dp))
+                        .clip(RoundedCornerShape(if (state.isFullscreen) 0.dp else 22.dp))
                         .background(Color.Black)
                         .border(
                             width = if (state.isFullscreen) 0.dp else 1.dp,
-                            color = studio.hairlineStrong,
-                            shape = RoundedCornerShape(if (state.isFullscreen) 0.dp else 16.dp)
+                            color = studio.hairline,
+                            shape = RoundedCornerShape(if (state.isFullscreen) 0.dp else 22.dp)
                         )
                 ) {
                     AndroidView(
@@ -240,12 +241,9 @@ fun EditorScreen(
                     )
 
                     DisposableEffect(Unit) {
-                        onDispose {
-                            onAttachGlView(null)
-                        }
+                        onDispose { onAttachGlView(null) }
                     }
 
-                    // Overlay button in fullscreen to exit cleanly
                     if (state.isFullscreen) {
                         IconButton(
                             onClick = { onSetFullscreen(false) },
@@ -275,69 +273,120 @@ fun EditorScreen(
             }
 
             if (!state.isFullscreen) {
-                // CapCut Transport + Contextual Selected Effect Controls
-                EditorTransportBar(
-                    positionMs = state.positionMs,
-                    durationMs = state.durationMs,
-                    isPlaying = state.isPlaying,
-                    selectedEffectIndex = state.selectedEffectIndex,
-                    onTogglePlayPause = onTogglePlayPause,
-                    onZoomOut = { onTimelineZoomDelta(0.8f) },
-                    onZoomIn = { onTimelineZoomDelta(1.25f) },
-                    onFullscreen = { onSetFullscreen(true) },
-                    onSplitEffect = onSplitEffect,
-                    onDuplicateEffect = onDuplicateEffect,
-                    onDeleteEffect = onDeleteEffect
-                )
-
-                // Resizable Multi-Track CapCut Timeline
-                CapCutTimeline(
-                    durationMs = state.durationMs,
-                    positionMs = state.positionMs,
-                    trimStartMs = state.trimStartMs,
-                    trimEndMs = state.trimEndMs,
-                    peaks = state.timelinePeaks,
-                    effectClips = state.effectClips,
-                    selectedEffectIndex = state.selectedEffectIndex,
-                    zoom = state.timelineZoom,
-                    heightDp = timelineHeightDp,
-                    onHeightChange = { timelineHeightDp = it },
-                    onSeek = onSeek,
-                    onTrimChange = onTrimChange,
-                    onSelectEffect = onSelectEffect,
-                    onEffectClipsChange = onEffectClipsChange,
-                    onZoomChange = onSetTimelineZoom,
-                    onAddEffectClick = {
-                        onRefreshSnapshot()
-                        showEffectLibrary = true
-                    }
-                )
-
-                // Non-blocking Docked CapCut Inspector Drawer
-                AnimatedVisibility(
-                    visible = state.activeTool >= 0,
-                    enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
-                    exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut()
+                // Material You Rounded-top Editing Deck
+                Surface(
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 2.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, studio.hairline, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 ) {
-                    DockedInspectorDrawer(
-                        activeTool = state.activeTool,
-                        state = state,
-                        onClose = { onSetActiveTool(-1) },
-                        onOpenAudioPicker = { showAudioSheet = true },
-                        onUseBeatDemo = onUseBeatDemo,
-                        onOpenEffectLibrary = {
-                            onRefreshSnapshot()
-                            showEffectLibrary = true
-                        },
-                        onUpdateConfig = onUpdateConfig,
-                        onImportBgImage = onImportBgImage,
-                        onImportBgVideoOrGif = onImportBgVideoOrGif,
-                        onClearBg = onClearBg,
-                        onImportCenterCover = onImportCenterCover,
-                        onClearCenterCover = onClearCenterCover,
-                        onImportLogo = onImportLogo,
-                        onClearLogo = onClearLogo
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                    ) {
+                        // Centered Play/Pause + Timecode & Project Rename pill + Quick Action Strip
+                        EditorDeckHeader(
+                            projectName = state.currentProject?.name.orEmpty().ifBlank { "Projeto Zenvu" },
+                            positionMs = state.positionMs,
+                            durationMs = state.durationMs,
+                            isPlaying = state.isPlaying,
+                            selectedEffectIndex = state.selectedEffectIndex,
+                            onRenameClick = {
+                                renameDraft = state.currentProject?.name.orEmpty()
+                                showRenameDialog = true
+                            },
+                            onTogglePlayPause = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onTogglePlayPause()
+                            },
+                            onSplitEffect = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSplitEffect()
+                            },
+                            onDuplicateEffect = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onDuplicateEffect()
+                            },
+                            onDeleteEffect = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onDeleteEffect()
+                            },
+                            onZoomOut = { onTimelineZoomDelta(0.8f) },
+                            onZoomIn = { onTimelineZoomDelta(1.25f) },
+                            onFullscreen = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSetFullscreen(true)
+                            }
+                        )
+
+                        // Color-Coded Multi-Track Timeline (Image 1 signature!)
+                        CapCutTimeline(
+                            durationMs = state.durationMs,
+                            positionMs = state.positionMs,
+                            trimStartMs = state.trimStartMs,
+                            trimEndMs = state.trimEndMs,
+                            trackLabel = state.trackTitle.ifBlank { "Beat Demo" },
+                            textOverlayLabel = "${state.config.titleText} · ${state.config.artistText}",
+                            peaks = state.timelinePeaks,
+                            effectClips = state.effectClips,
+                            selectedEffectIndex = state.selectedEffectIndex,
+                            zoom = state.timelineZoom,
+                            heightDp = timelineHeightDp,
+                            onHeightChange = { timelineHeightDp = it },
+                            onSeek = onSeek,
+                            onTrimChange = onTrimChange,
+                            onSelectEffect = onSelectEffect,
+                            onEffectClipsChange = onEffectClipsChange,
+                            onZoomChange = onSetTimelineZoom,
+                            onAddEffectClick = {
+                                onRefreshSnapshot()
+                                showEffectLibrary = true
+                            },
+                            onTrackTap = { toolId -> onSetActiveTool(toolId) }
+                        )
+
+                        // Docked Inspector Drawer expands cleanly inside the deck
+                        AnimatedVisibility(
+                            visible = state.activeTool >= 0,
+                            enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
+                            exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut()
+                        ) {
+                            DockedInspectorDrawer(
+                                activeTool = state.activeTool,
+                                state = state,
+                                onClose = { onSetActiveTool(-1) },
+                                onOpenAudioPicker = { showAudioSheet = true },
+                                onUseBeatDemo = onUseBeatDemo,
+                                onTrimChange = onTrimChange,
+                                onOpenEffectLibrary = {
+                                    onRefreshSnapshot()
+                                    showEffectLibrary = true
+                                },
+                                onApplyPreset = onApplyPreset,
+                                onRandomizeVisual = onRandomizeVisual,
+                                onResetVisual = onResetVisual,
+                                onApplyEffectCombo = onApplyEffectCombo,
+                                onUpdateConfig = onUpdateConfig,
+                                onImportBgImage = onImportBgImage,
+                                onImportBgVideoOrGif = onImportBgVideoOrGif,
+                                onClearBg = onClearBg,
+                                onImportCenterCover = onImportCenterCover,
+                                onClearCenterCover = onClearCenterCover,
+                                onImportLogo = onImportLogo,
+                                onClearLogo = onClearLogo
+                            )
+                        }
+
+                        // Circular Bottom Tool Buttons
+                        EditorCircularToolDock(
+                            activeTool = state.activeTool,
+                            effectCount = state.effectClips.size,
+                            onSelectTool = onSetActiveTool
+                        )
+                    }
                 }
             }
         }
@@ -416,249 +465,379 @@ fun EditorScreen(
 
 @Composable
 private fun EditorTopBar(
-    projectName: String,
     ratioName: String,
+    isFhd: Boolean,
     canUndo: Boolean,
     canRedo: Boolean,
     exportSnapshot: ExportProgressSnapshot,
     onBack: () -> Unit,
-    onTitleClick: () -> Unit,
+    onRatioClick: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onExportClick: () -> Unit
 ) {
+    val studio = LocalStudioPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier.testTag("home_button")
+        // Left group: Back + Undo/Redo tonal pill
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(
-                Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Voltar aos projetos",
-                tint = MaterialTheme.colorScheme.onBackground
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .minimumInteractiveComponentSize()
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(onClick = onTitleClick)
-                .padding(horizontal = 6.dp, vertical = 4.dp)
-        ) {
-            Text(
-                text = projectName,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.testTag("home_button")
             ) {
-                Text(
-                    text = ratioName,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Voltar aos projetos",
+                    tint = MaterialTheme.colorScheme.onBackground
                 )
-                Text(
-                    text = "· GLES 3.0",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(1.dp, studio.hairline, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onUndo,
+                    enabled = canUndo,
+                    modifier = Modifier.testTag("undo_button")
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.Undo,
+                        contentDescription = "Desfazer",
+                        tint = if (canUndo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onRedo,
+                    enabled = canRedo,
+                    modifier = Modifier.testTag("redo_button")
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.Redo,
+                        contentDescription = "Refazer",
+                        tint = if (canRedo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
             }
         }
 
-        IconButton(
-            onClick = onUndo,
-            enabled = canUndo,
-            modifier = Modifier.testTag("undo_button")
+        // Center clickable Aspect Ratio | Quality pill
+        Row(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(1.dp, studio.hairline, RoundedCornerShape(16.dp))
+                .clickable(onClick = onRatioClick)
+                .padding(horizontal = 12.dp, vertical = 7.dp)
+                .testTag("editor_ratio_pill"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            Icon(
-                Icons.AutoMirrored.Rounded.Undo,
-                contentDescription = "Desfazer",
-                tint = if (canUndo) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline
+            Text(
+                text = "$ratioName | ${if (isFhd) "FHD" else "HD"}",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
             )
-        }
-        IconButton(
-            onClick = onRedo,
-            enabled = canRedo,
-            modifier = Modifier.testTag("redo_button")
-        ) {
             Icon(
-                Icons.AutoMirrored.Rounded.Redo,
-                contentDescription = "Refazer",
-                tint = if (canRedo) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline
+                Icons.Rounded.KeyboardArrowDown,
+                contentDescription = "Alterar formato",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(15.dp)
             )
         }
 
-        Spacer(Modifier.width(4.dp))
-
+        // Right Material You primary pill CTA
         val isRunning = exportSnapshot.state == ExportRunState.RUNNING
         Button(
             onClick = onExportClick,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(20.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
             modifier = Modifier
-                .height(40.dp)
+                .height(38.dp)
                 .minimumInteractiveComponentSize()
                 .testTag("export_button")
         ) {
             Text(
                 text = if (isRunning) "${exportSnapshot.percent}%" else stringResource(R.string.action_export),
-                style = MaterialTheme.typography.labelLarge
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
             )
         }
     }
 }
 
 @Composable
-private fun EditorTransportBar(
+private fun EditorDeckHeader(
+    projectName: String,
     positionMs: Long,
     durationMs: Long,
     isPlaying: Boolean,
     selectedEffectIndex: Int,
+    onRenameClick: () -> Unit,
     onTogglePlayPause: () -> Unit,
-    onZoomOut: () -> Unit,
-    onZoomIn: () -> Unit,
-    onFullscreen: () -> Unit,
     onSplitEffect: () -> Unit,
     onDuplicateEffect: () -> Unit,
-    onDeleteEffect: () -> Unit
+    onDeleteEffect: () -> Unit,
+    onZoomOut: () -> Unit,
+    onZoomIn: () -> Unit,
+    onFullscreen: () -> Unit
 ) {
-    Row(
+    val studio = LocalStudioPalette.current
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .padding(top = 8.dp, start = 12.dp, end = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(
-            text = "${formatMmSs(positionMs)} / ${formatMmSs(durationMs)}",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        if (selectedEffectIndex >= 0) {
+        // Project name (tappable rename) + Play/Pause Mono Timecode pill
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                IconButton(onClick = onSplitEffect, modifier = Modifier.testTag("effect_split_button")) {
-                    Icon(Icons.Rounded.ContentCut, contentDescription = "Dividir efeito", tint = MaterialTheme.colorScheme.primary)
-                }
-                IconButton(onClick = onDuplicateEffect, modifier = Modifier.testTag("effect_duplicate_button")) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicar efeito", tint = MaterialTheme.colorScheme.onSurface)
-                }
-                IconButton(onClick = onDeleteEffect, modifier = Modifier.testTag("effect_delete_button")) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Excluir efeito", tint = MaterialTheme.colorScheme.error)
-                }
-            }
-        } else {
-            IconButton(
-                onClick = onTogglePlayPause,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier
-                    .clip(CircleShape)
+                    .weight(1f, fill = false)
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onRenameClick)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .testTag("editor_rename_button")
+            ) {
+                Text(
+                    text = projectName,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = "Renomear projeto",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
                     .background(MaterialTheme.colorScheme.primaryContainer)
+                    .clickable(onClick = onTogglePlayPause)
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
                     .testTag("play_pause_button")
             ) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (isPlaying) "Pausar" else "Reproduzir",
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "${formatMmSs(positionMs)} / ${formatMmSs(durationMs)}",
+                    fontFamily = JetBrainsMonoFont,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // Compact Rounded Quick-Action Strip
+        val hasSelection = selectedEffectIndex >= 0
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(1.dp, studio.hairline, RoundedCornerShape(16.dp))
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = onSplitEffect,
+                enabled = hasSelection,
+                modifier = Modifier.testTag("effect_split_button")
+            ) {
+                Icon(
+                    Icons.Rounded.ContentCut,
+                    contentDescription = "Dividir efeito",
+                    tint = if (hasSelection) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            IconButton(
+                onClick = onDeleteEffect,
+                enabled = hasSelection,
+                modifier = Modifier.testTag("effect_delete_button")
+            ) {
+                Icon(
+                    Icons.Rounded.DeleteOutline,
+                    contentDescription = "Excluir efeito",
+                    tint = if (hasSelection) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            IconButton(
+                onClick = onDuplicateEffect,
+                enabled = hasSelection,
+                modifier = Modifier.testTag("effect_duplicate_button")
+            ) {
+                Icon(
+                    Icons.Rounded.ContentCopy,
+                    contentDescription = "Duplicar efeito",
+                    tint = if (hasSelection) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
             IconButton(onClick = onZoomOut) {
-                Icon(Icons.Rounded.ZoomOut, contentDescription = "Diminuir zoom da timeline", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(
+                    Icons.Rounded.ZoomOut,
+                    contentDescription = "Diminuir zoom da timeline",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp)
+                )
             }
             IconButton(onClick = onZoomIn) {
-                Icon(Icons.Rounded.ZoomIn, contentDescription = "Aumentar zoom da timeline", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(
+                    Icons.Rounded.ZoomIn,
+                    contentDescription = "Aumentar zoom da timeline",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp)
+                )
             }
-            IconButton(onClick = onFullscreen, modifier = Modifier.testTag("fullscreen_button")) {
-                Icon(Icons.Rounded.Fullscreen, contentDescription = "Tela cheia", tint = MaterialTheme.colorScheme.onSurface)
+            IconButton(
+                onClick = onFullscreen,
+                modifier = Modifier.testTag("fullscreen_button")
+            ) {
+                Icon(
+                    Icons.Rounded.Fullscreen,
+                    contentDescription = "Tela cheia",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }
 }
 
-private data class DockToolItem(
+private data class CircularDockTool(
     val toolId: Int,
     val label: String,
     val icon: ImageVector
 )
 
 @Composable
-private fun EditorToolDock(
+private fun EditorCircularToolDock(
     activeTool: Int,
+    effectCount: Int,
     onSelectTool: (Int) -> Unit
 ) {
+    val studio = LocalStudioPalette.current
     val items = remember {
         listOf(
-            DockToolItem(ZenvuViewModel.TOOL_AUDIO, "Áudio", Icons.Rounded.MusicNote),
-            DockToolItem(ZenvuViewModel.TOOL_VISUAL, "Visual", Icons.Rounded.GraphicEq),
-            DockToolItem(ZenvuViewModel.TOOL_EFFECTS, "Efeitos", Icons.Rounded.AutoAwesome),
-            DockToolItem(ZenvuViewModel.TOOL_TEXT, "Texto", Icons.Rounded.TextFields),
-            DockToolItem(ZenvuViewModel.TOOL_BG, "Fundo", Icons.Rounded.Image),
-            DockToolItem(ZenvuViewModel.TOOL_LOGO, "Marca", Icons.Rounded.Verified),
-            DockToolItem(ZenvuViewModel.TOOL_FORMAT, "Formato", Icons.Rounded.AspectRatio)
+            CircularDockTool(ZenvuViewModel.TOOL_VISUAL, "Estilo", Icons.Rounded.Layers),
+            CircularDockTool(ZenvuViewModel.TOOL_AUDIO, "Áudio", Icons.Rounded.MusicNote),
+            CircularDockTool(ZenvuViewModel.TOOL_EFFECTS, "Efeitos", Icons.Rounded.AutoAwesome),
+            CircularDockTool(ZenvuViewModel.TOOL_TEXT, "Texto", Icons.Rounded.TextFields),
+            CircularDockTool(ZenvuViewModel.TOOL_BG, "Fundo", Icons.Rounded.Palette),
+            CircularDockTool(ZenvuViewModel.TOOL_LOGO, "Marca", Icons.Rounded.Verified),
+            CircularDockTool(ZenvuViewModel.TOOL_FORMAT, "Formato", Icons.Rounded.AspectRatio)
         )
     }
 
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        tonalElevation = 2.dp,
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            items.forEach { item ->
-                val selected = activeTool == item.toolId
-                val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
-                val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+        items.forEach { item ->
+            val selected = activeTool == item.toolId
+            val circleBg = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
+            val iconTint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+            val showBadge = item.toolId == ZenvuViewModel.TOOL_EFFECTS && effectCount > 0
 
-                Column(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .width(66.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(bg)
-                        .clickable { onSelectTool(item.toolId) }
-                        .padding(vertical = 8.dp)
-                        .testTag("tool_dock_${item.toolId}"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Icon(
-                        imageVector = item.icon,
-                        contentDescription = item.label,
-                        tint = fg,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = item.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = fg,
-                        maxLines = 1
-                    )
+            Column(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable { onSelectTool(item.toolId) }
+                    .testTag("tool_dock_${item.toolId}"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(contentAlignment = Alignment.TopEnd) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(circleBg)
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary else studio.hairline,
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = item.icon,
+                            contentDescription = item.label,
+                            tint = iconTint,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    if (showBadge) {
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.tertiary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = effectCount.coerceAtMost(99).toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiary
+                            )
+                        }
+                    }
                 }
+                Text(
+                    text = item.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

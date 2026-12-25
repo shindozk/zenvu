@@ -42,10 +42,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,6 +94,18 @@ fun ExportSheet(
 
     var capMs by remember { mutableLongStateOf(0L) } // 0 = full selected span
     val effectiveMs = if (capMs > 0L) minOf(capMs, spanMs) else spanMs
+    var tickElapsedMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(exportSnapshot.state, exportSnapshot.startedAtMs) {
+        if (exportSnapshot.state == ExportRunState.RUNNING && exportSnapshot.startedAtMs > 0L) {
+            while (true) {
+                tickElapsedMs = (SystemClock.elapsedRealtime() - exportSnapshot.startedAtMs).coerceAtLeast(0L)
+                delay(500L)
+            }
+        } else {
+            tickElapsedMs = 0L
+        }
+    }
 
     val notifPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -161,14 +175,16 @@ fun ExportSheet(
                                     .height(8.dp)
                                     .clip(RoundedCornerShape(4.dp))
                             )
-                            val elapsed = if (exportSnapshot.startedAtMs > 0L) {
+                            val elapsed = if (tickElapsedMs > 0L) {
+                                tickElapsedMs
+                            } else if (exportSnapshot.startedAtMs > 0L) {
                                 SystemClock.elapsedRealtime() - exportSnapshot.startedAtMs
                             } else 0L
                             val etaText = if (exportSnapshot.percent in 6..98 && elapsed > 1200L) {
                                 val rem = ((elapsed / exportSnapshot.percent.toFloat()) * (100 - exportSnapshot.percent)).roundToLong()
-                                "Restante aprox.: ${ExportEstimator.formatDuration(rem)}"
+                                "Decorrido: ${ExportEstimator.formatDuration(elapsed)} · Restante: ~${ExportEstimator.formatDuration(rem)}"
                             } else {
-                                "Renderização OpenGL ES 3.0 em andamento…"
+                                "Decorrido: ${ExportEstimator.formatDuration(elapsed)} · OpenGL ES 3.0…"
                             }
                             Text(
                                 text = etaText,

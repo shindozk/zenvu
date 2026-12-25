@@ -14,11 +14,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,6 +42,144 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
+/**
+ * Rich animated artwork for Home screen trending template cards matching the vibrant aesthetic
+ * of the reference template cards.
+ */
+@Composable
+fun TemplateArtworkCanvas(
+    styleIndex: Int,
+    modifier: Modifier = Modifier
+) {
+    val (c1, c2, c3) = when (styleIndex % 7) {
+        0 -> Triple(Color(0xFF1D4ED8), Color(0xFF7C3AED), Color(0xFF38BDF8))
+        1 -> Triple(Color(0xFFEC4899), Color(0xFFF59E0B), Color(0xFF7C3AED))
+        2 -> Triple(Color(0xFF06B6D4), Color(0xFF6366F1), Color(0xFFF472B6))
+        3 -> Triple(Color(0xFF10B981), Color(0xFF0EA5E9), Color(0xFFA3E635))
+        4 -> Triple(Color(0xFF8B5CF6), Color(0xFFEC4899), Color(0xFF38BDF8))
+        5 -> Triple(Color(0xFFF97316), Color(0xFFEF4444), Color(0xFFFACC15))
+        else -> Triple(Color(0xFF3B82F6), Color(0xFF06B6D4), Color(0xFF8B5CF6))
+    }
+
+    val inf = rememberInfiniteTransition(label = "tpl_art_$styleIndex")
+    val phase by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
+        label = "p"
+    )
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.5f
+        val cy = h * 0.48f
+        val minDim = min(w, h)
+
+        // Vibrant diagonal base gradient
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(c1, c2, c3.copy(alpha = 0.85f)),
+                start = Offset(0f, 0f),
+                end = Offset(w, h)
+            )
+        )
+
+        // Layered soft radial blooms for depth
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color.White.copy(alpha = 0.30f), Color.Transparent),
+                center = Offset(w * 0.22f, h * 0.20f),
+                radius = minDim * 0.65f
+            ),
+            radius = minDim * 0.65f,
+            center = Offset(w * 0.22f, h * 0.20f)
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(c3.copy(alpha = 0.55f), Color.Transparent),
+                center = Offset(w * 0.82f, h * 0.72f),
+                radius = minDim * 0.70f
+            ),
+            radius = minDim * 0.70f,
+            center = Offset(w * 0.82f, h * 0.72f)
+        )
+
+        // Stylized visualizer geometry
+        when (styleIndex % 7) {
+            Config.STYLE_NCS -> {
+                val rBase = minDim * 0.22f
+                val bars = 24
+                for (i in 0 until bars) {
+                    val a = i * (2f * PI / bars).toFloat() + phase * 0.3f
+                    val amp = 0.3f + 0.7f * (0.5f + 0.5f * sin(phase * 2f + i * 0.75f))
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.90f),
+                        start = Offset(cx + cos(a) * rBase, cy + sin(a) * rBase),
+                        end = Offset(cx + cos(a) * (rBase + minDim * 0.19f * amp), cy + sin(a) * (rBase + minDim * 0.19f * amp)),
+                        strokeWidth = 4f,
+                        cap = StrokeCap.Round
+                    )
+                }
+                drawCircle(Color.Black.copy(alpha = 0.32f), rBase * 0.86f, Offset(cx, cy))
+                drawCircle(Color.White, rBase * 0.86f, Offset(cx, cy), style = Stroke(3f))
+            }
+            Config.STYLE_TRAP -> {
+                val path = Path()
+                val pts = 20
+                for (i in 0..pts) {
+                    val a = i * (2f * PI / pts).toFloat()
+                    val wave = 0.5f + 0.5f * sin(phase * 2.2f + i * 0.9f)
+                    val r = minDim * (0.20f + 0.18f * wave)
+                    val px = cx + cos(a) * r
+                    val py = cy + sin(a) * r
+                    if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                }
+                path.close()
+                drawPath(path, Color.White.copy(alpha = 0.34f))
+                drawPath(path, Color.White, style = Stroke(4f))
+                drawCircle(Color.Black.copy(alpha = 0.35f), minDim * 0.17f, Offset(cx, cy))
+            }
+            Config.STYLE_BARS, Config.STYLE_MIRROR -> {
+                val n = 11
+                val barW = (w * 0.68f) / n
+                val sx = w * 0.16f
+                for (i in 0 until n) {
+                    val bh = h * (0.12f + 0.36f * (0.5f + 0.5f * sin(phase * 2.2f + i * 0.65f)))
+                    val top = if (styleIndex % 7 == Config.STYLE_MIRROR) cy - bh * 0.5f else h * 0.70f - bh
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.92f),
+                        topLeft = Offset(sx + i * barW + 2f, top),
+                        size = Size(barW - 4f, bh),
+                        cornerRadius = CornerRadius(6f, 6f)
+                    )
+                }
+            }
+            else -> {
+                for (ring in 1..3) {
+                    val pulse = sin(phase * 1.8f + ring * 1.1f) * minDim * 0.03f
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.92f - ring * 0.2f),
+                        radius = minDim * (0.12f * ring) + pulse,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 3.5f)
+                    )
+                }
+                drawCircle(Color.White, minDim * 0.08f, Offset(cx, cy))
+            }
+        }
+
+        // Bottom readable scrim for template caption
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f)),
+                startY = h * 0.45f,
+                endY = h
+            )
+        )
+    }
+}
+
 @Composable
 fun StyleMiniArt(
     styleIndex: Int,
@@ -68,9 +204,9 @@ fun StyleMiniArt(
 
         drawRect(
             brush = Brush.radialGradient(
-                colors = listOf(primaryColor.copy(alpha = 0.20f), Color(0xFF0A0C12)),
+                colors = listOf(primaryColor.copy(alpha = 0.24f), Color(0xFF0A0C12)),
                 center = Offset(cx, cy),
-                radius = min(w, h) * 0.75f
+                radius = min(w, h) * 0.78f
             )
         )
 

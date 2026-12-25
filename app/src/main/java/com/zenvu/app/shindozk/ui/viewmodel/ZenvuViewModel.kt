@@ -46,7 +46,8 @@ data class AudioMediaItem(
 )
 
 data class ZenvuSettings(
-    val accentIndex: Int = 0,
+    val accentIndex: Int = 0, // 0 = Material You (Dinâmico)
+    val themeMode: Int = 0,   // 0 = Sistema, 1 = Escuro, 2 = Claro
     val previewRes: Int = 720,
     val preview30Fps: Boolean = false,
     val soundEnabled: Boolean = true,
@@ -147,6 +148,7 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         }
         return ZenvuSettings(
             accentIndex = p.getInt("accent", 0),
+            themeMode = p.getInt("theme_mode", 0),
             previewRes = p.getInt("preview_res", 720),
             preview30Fps = p.getBoolean("preview_30fps", false),
             soundEnabled = p.getBoolean("sound", true),
@@ -739,6 +741,193 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(timelineZoom = zoom.coerceIn(0.6f, 5.0f)) }
     }
 
+    fun applyVisualPreset(presetIndex: Int) {
+        val seed = ColorUtils.resolveDynamicSeed(ctx, _uiState.value.settings.accentIndex)
+        updateConfig(recordUndo = true) { cfg ->
+            cfg.applyPreset(presetIndex, seed)
+        }
+        soundFx.play(SoundFx.SUCCESS)
+    }
+
+    fun randomizeVisualizer() {
+        val seed = ColorUtils.resolveDynamicSeed(ctx, _uiState.value.settings.accentIndex)
+        val cur = _uiState.value.config
+        val stylePool = Config.STYLE_NAMES.indices.filter { it != cur.style }
+        val palettePool = Config.PALETTE_NAMES.indices.filter { it != cur.paletteIndex }
+        val particlePool = Config.PARTICLE_NAMES.indices.filter { it != cur.particleStyle }
+
+        val nextStyle = stylePool.random()
+        val nextPalette = palettePool.random()
+        val nextParticle = particlePool.random()
+
+        updateConfig(recordUndo = true) { cfg ->
+            cfg.style = nextStyle
+            cfg.applyPalette(nextPalette, seed)
+            cfg.particleStyle = nextParticle
+            cfg.particlesEnabled = true
+            cfg.glowEnabled = true
+        }
+        soundFx.play(SoundFx.CHIP)
+    }
+
+    fun resetVisualizerToDefaults() {
+        val seed = ColorUtils.resolveDynamicSeed(ctx, _uiState.value.settings.accentIndex)
+        updateConfig(recordUndo = true) { cfg ->
+            val keepTitle = cfg.titleText
+            val keepArtist = cfg.artistText
+            val keepBgPath = cfg.bgMediaPath
+            val keepBgKind = cfg.bgMediaKind
+            val keepCover = cfg.centerImagePath
+            val keepLogo = cfg.logoPath
+            val keepLogoEnabled = cfg.logoEnabled
+            val keepRatio = cfg.aspectRatio
+            val keepClips = cfg.effectClips
+
+            val fresh = Config().apply { applyPalette(0, seed) }
+            cfg.style = fresh.style
+            cfg.paletteIndex = fresh.paletteIndex
+            cfg.primaryColor = fresh.primaryColor
+            cfg.secondaryColor = fresh.secondaryColor
+            cfg.bgColor = fresh.bgColor
+            cfg.sensitivity = fresh.sensitivity
+            cfg.barThickness = fresh.barThickness
+            cfg.smoothing = fresh.smoothing
+            cfg.scale = fresh.scale
+            cfg.verticalOffset = fresh.verticalOffset
+            cfg.rotationSpeed = fresh.rotationSpeed
+            cfg.barCount = fresh.barCount
+            cfg.glowEnabled = fresh.glowEnabled
+            cfg.glowStrength = fresh.glowStrength
+            cfg.particlesEnabled = fresh.particlesEnabled
+            cfg.particleStyle = fresh.particleStyle
+            cfg.particleDensity = fresh.particleDensity
+            cfg.particleSpeed = fresh.particleSpeed
+            cfg.particleBurst = fresh.particleBurst
+            cfg.bassShake = fresh.bassShake
+            cfg.shakeStrength = fresh.shakeStrength
+            cfg.zoomPunch = fresh.zoomPunch
+            cfg.chromaticEnabled = fresh.chromaticEnabled
+            cfg.chromaticStrength = fresh.chromaticStrength
+            cfg.beatSensitivity = fresh.beatSensitivity
+            cfg.shockwave = fresh.shockwave
+            cfg.shockwaveStrength = fresh.shockwaveStrength
+            cfg.colorOnBeat = fresh.colorOnBeat
+            cfg.beatFlash = fresh.beatFlash
+            cfg.grainEnabled = fresh.grainEnabled
+            cfg.grainAmount = fresh.grainAmount
+
+            cfg.titleText = keepTitle
+            cfg.artistText = keepArtist
+            cfg.bgMediaPath = keepBgPath
+            cfg.bgMediaKind = keepBgKind
+            cfg.centerImagePath = keepCover
+            cfg.logoPath = keepLogo
+            cfg.logoEnabled = keepLogoEnabled
+            cfg.aspectRatio = keepRatio
+            cfg.effectClips = keepClips
+        }
+        soundFx.play(SoundFx.TICK)
+    }
+
+    fun applyEffectCombo(comboIndex: Int) {
+        val st = _uiState.value
+        val dur = max(4000L, st.durationMs)
+        val pos = st.positionMs.coerceIn(0L, dur - 500L)
+        val spanEnd = min(dur, pos + 4000L)
+
+        val nextClips = st.effectClips.toMutableList()
+        when (comboIndex) {
+            0 -> {
+                // Drop Intenso
+                nextClips.add(EffectClip(EffectClip.ZOOM, pos, max(pos + 600L, spanEnd)))
+                nextClips.add(EffectClip(EffectClip.SHAKE, pos, max(pos + 600L, spanEnd)))
+                val serialized = EffectClip.serialize(nextClips)
+                updateConfig(recordUndo = true) { cfg ->
+                    cfg.particlesEnabled = true
+                    cfg.particleStyle = Config.PARTICLE_SPARKS
+                    cfg.particleBurst = true
+                    cfg.bassShake = true
+                    cfg.shakeStrength = 0.90f
+                    cfg.zoomPunch = 1.0f
+                    cfg.shockwave = true
+                    cfg.shockwaveStrength = 0.95f
+                    cfg.chromaticEnabled = true
+                    cfg.chromaticStrength = 0.65f
+                    cfg.beatFlash = true
+                    cfg.grainEnabled = false
+                    cfg.effectClips = serialized
+                }
+                _uiState.update { it.copy(effectClips = nextClips, selectedEffectIndex = nextClips.lastIndex) }
+            }
+            1 -> {
+                // Clean Lo-Fi
+                val serialized = EffectClip.serialize(nextClips)
+                updateConfig(recordUndo = true) { cfg ->
+                    cfg.particlesEnabled = true
+                    cfg.particleStyle = Config.PARTICLE_BOKEH
+                    cfg.particleBurst = false
+                    cfg.bassShake = false
+                    cfg.zoomPunch = 0.25f
+                    cfg.shockwave = false
+                    cfg.chromaticEnabled = false
+                    cfg.beatFlash = false
+                    cfg.grainEnabled = true
+                    cfg.grainAmount = 0.35f
+                    cfg.effectClips = serialized
+                }
+            }
+            2 -> {
+                // Glitch Club
+                nextClips.add(EffectClip(EffectClip.GLITCH, pos, max(pos + 600L, spanEnd)))
+                nextClips.add(EffectClip(EffectClip.CHROMA, pos, max(pos + 600L, spanEnd)))
+                val serialized = EffectClip.serialize(nextClips)
+                updateConfig(recordUndo = true) { cfg ->
+                    cfg.particlesEnabled = true
+                    cfg.particleStyle = Config.PARTICLE_STARS
+                    cfg.particleBurst = true
+                    cfg.bassShake = true
+                    cfg.shakeStrength = 0.70f
+                    cfg.zoomPunch = 0.80f
+                    cfg.shockwave = true
+                    cfg.shockwaveStrength = 0.80f
+                    cfg.chromaticEnabled = true
+                    cfg.chromaticStrength = 0.95f
+                    cfg.beatFlash = false
+                    cfg.grainEnabled = true
+                    cfg.grainAmount = 0.25f
+                    cfg.effectClips = serialized
+                }
+                _uiState.update { it.copy(effectClips = nextClips, selectedEffectIndex = nextClips.lastIndex) }
+            }
+        }
+        soundFx.play(SoundFx.SUCCESS)
+    }
+
+    fun getCacheSizeBytes(): Long = folderSize(ctx.cacheDir)
+
+    fun clearAppCache(): Long {
+        val before = folderSize(ctx.cacheDir)
+        try {
+            ctx.cacheDir.listFiles()?.forEach { child ->
+                if (child.name != "zenvu_sfx") {
+                    child.deleteRecursively()
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        val after = folderSize(ctx.cacheDir)
+        soundFx.play(SoundFx.DELETE)
+        return (before - after).coerceAtLeast(0L)
+    }
+
+    private fun folderSize(file: File?): Long {
+        if (file == null || !file.exists()) return 0L
+        if (file.isFile) return file.length()
+        var total = 0L
+        file.listFiles()?.forEach { total += folderSize(it) }
+        return total
+    }
+
     // --- Effect Clips (CapCut Multi-Track) ---
 
     fun addEffectClip(type: Int, fullTrack: Boolean = false) {
@@ -1032,6 +1221,7 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         soundFx.enabled = next.soundEnabled
         val p = ctx.getSharedPreferences(ExportEstimator.PREFS, Context.MODE_PRIVATE).edit()
         p.putInt("accent", next.accentIndex)
+        p.putInt("theme_mode", next.themeMode)
         p.putInt("preview_res", next.previewRes)
         p.putBoolean("preview_30fps", next.preview30Fps)
         p.putBoolean("sound", next.soundEnabled)

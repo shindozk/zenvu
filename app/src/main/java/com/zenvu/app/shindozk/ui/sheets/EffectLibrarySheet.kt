@@ -106,7 +106,7 @@ fun EffectLibrarySheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = stringResource(R.string.effect_library_title),
+                    text = "${stringResource(R.string.effect_library_title)} (${effectIndices.size})",
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -222,7 +222,7 @@ private fun EffectGridCard(
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF0A0C12)),
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center
         ) {
             if (snapshot != null && !snapshot.isRecycled) {

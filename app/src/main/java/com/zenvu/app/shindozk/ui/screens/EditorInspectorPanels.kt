@@ -28,9 +28,13 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FirstPage
 import androidx.compose.material.icons.rounded.GifBox
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.LastPage
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -76,7 +80,12 @@ fun DockedInspectorDrawer(
     onClose: () -> Unit,
     onOpenAudioPicker: () -> Unit,
     onUseBeatDemo: () -> Unit,
+    onTrimChange: (Long, Long) -> Unit,
     onOpenEffectLibrary: () -> Unit,
+    onApplyPreset: (Int) -> Unit,
+    onRandomizeVisual: () -> Unit,
+    onResetVisual: () -> Unit,
+    onApplyEffectCombo: (Int) -> Unit,
     onUpdateConfig: (Boolean, (Config) -> Unit) -> Unit,
     onImportBgImage: (Uri) -> Unit,
     onImportBgVideoOrGif: (Uri, Boolean) -> Unit,
@@ -133,9 +142,9 @@ fun DockedInspectorDrawer(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (activeTool) {
-                    ZenvuViewModel.TOOL_AUDIO -> AudioInspector(state, onOpenAudioPicker, onUseBeatDemo, onUpdateConfig)
-                    ZenvuViewModel.TOOL_VISUAL -> VisualInspector(state.config, onUpdateConfig)
-                    ZenvuViewModel.TOOL_EFFECTS -> EffectsInspector(state, onOpenEffectLibrary, onUpdateConfig)
+                    ZenvuViewModel.TOOL_AUDIO -> AudioInspector(state, onOpenAudioPicker, onUseBeatDemo, onTrimChange, onUpdateConfig)
+                    ZenvuViewModel.TOOL_VISUAL -> VisualInspector(state.config, onApplyPreset, onRandomizeVisual, onResetVisual, onUpdateConfig)
+                    ZenvuViewModel.TOOL_EFFECTS -> EffectsInspector(state, onOpenEffectLibrary, onApplyEffectCombo, onUpdateConfig)
                     ZenvuViewModel.TOOL_TEXT -> TextInspector(state.config, onUpdateConfig)
                     ZenvuViewModel.TOOL_BG -> BackgroundInspector(
                         cfg = state.config,
@@ -159,6 +168,7 @@ private fun AudioInspector(
     state: ZenvuUiState,
     onOpenAudioPicker: () -> Unit,
     onUseBeatDemo: () -> Unit,
+    onTrimChange: (Long, Long) -> Unit,
     onUpdateConfig: (Boolean, (Config) -> Unit) -> Unit
 ) {
     Surface(
@@ -168,17 +178,43 @@ private fun AudioInspector(
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = state.trackTitle.ifBlank { "Sem áudio carregado" },
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = state.trackTitle.ifBlank { "Sem áudio carregado" },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                val badgeText = when {
+                    state.isDemo -> "Demo 124 BPM"
+                    state.hasAudio -> "Áudio local"
+                    else -> "Sem faixa"
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
             val spanTxt = if (state.durationMs > 0L) {
-                "Trecho: ${formatMmSs(state.trimStartMs)} – ${formatMmSs(if (state.trimEndMs > 0L) state.trimEndMs else state.durationMs)}"
+                val endMs = if (state.trimEndMs > 0L) state.trimEndMs else state.durationMs
+                "Corte: ${formatMmSs(state.trimStartMs)} – ${formatMmSs(endMs)} · Cursor: ${formatMmSs(state.positionMs)}"
             } else {
                 "Selecione uma música ou inicie o Beat Demo"
             }
@@ -218,6 +254,37 @@ private fun AudioInspector(
         }
     }
 
+    if (state.durationMs > 1000L) {
+        val currentEnd = if (state.trimEndMs > 0L) state.trimEndMs else state.durationMs
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = { onTrimChange(state.positionMs, currentEnd) },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("audio_trim_start_here_button")
+            ) {
+                Icon(Icons.Rounded.FirstPage, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Início aqui", maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = { onTrimChange(state.trimStartMs, state.positionMs) },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("audio_trim_end_here_button")
+            ) {
+                Icon(Icons.Rounded.LastPage, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Fim aqui", maxLines = 1)
+            }
+        }
+    }
+
     ToggleRow(
         label = "Repetir faixa em loop",
         checked = state.config.loopAudio,
@@ -228,11 +295,56 @@ private fun AudioInspector(
 @Composable
 private fun VisualInspector(
     cfg: Config,
+    onApplyPreset: (Int) -> Unit,
+    onRandomizeVisual: () -> Unit,
+    onResetVisual: () -> Unit,
     onUpdateConfig: (Boolean, (Config) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val primaryCol = Color(cfg.primaryColor)
     val secondaryCol = Color(cfg.secondaryColor)
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FilledTonalButton(
+            onClick = onRandomizeVisual,
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .testTag("visual_randomize_button")
+        ) {
+            Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(17.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Aleatorizar", maxLines = 1)
+        }
+        OutlinedButton(
+            onClick = onResetVisual,
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .testTag("visual_reset_button")
+        ) {
+            Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(17.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Resetar", maxLines = 1)
+        }
+    }
+
+    Text("Presets rápidos", style = MaterialTheme.typography.labelLarge)
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        listOf("NCS Radial", "TrapNation", "ChillNation", "Órbita").forEachIndexed { idx, label ->
+            FilterChip(
+                selected = false,
+                onClick = { onApplyPreset(idx) },
+                label = { Text(label) }
+            )
+        }
+    }
 
     Text("Estilo do visualizer", style = MaterialTheme.typography.labelLarge)
     Row(
@@ -285,8 +397,9 @@ private fun VisualInspector(
     ) {
         Config.PALETTE_NAMES.forEachIndexed { idx, name ->
             val selected = cfg.paletteIndex == idx
-            val pCol = Color(Config.PALETTE_PRIMARY[idx])
-            val sCol = Color(Config.PALETTE_SECONDARY[idx])
+            val isDynamic = idx == Config.PALETTE_NAMES.lastIndex
+            val pCol = if (isDynamic) MaterialTheme.colorScheme.primary else Color(Config.PALETTE_PRIMARY[idx])
+            val sCol = if (isDynamic) MaterialTheme.colorScheme.tertiary else Color(Config.PALETTE_SECONDARY[idx])
             Row(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
@@ -337,6 +450,9 @@ private fun VisualInspector(
     LabeledSlider("Escala", cfg.scale, 0.5f..1.6f, "${(cfg.scale * 100).roundToInt()}%") { v ->
         onUpdateConfig(false) { it.scale = v }
     }
+    LabeledSlider("Posição vertical", cfg.verticalOffset, -0.35f..0.35f, "${(cfg.verticalOffset * 100).roundToInt()}%") { v ->
+        onUpdateConfig(false) { it.verticalOffset = v }
+    }
     LabeledSlider("Rotação", cfg.rotationSpeed, 0f..1.5f, "${(cfg.rotationSpeed * 100).roundToInt()}%") { v ->
         onUpdateConfig(false) { it.rotationSpeed = v }
     }
@@ -355,6 +471,7 @@ private fun VisualInspector(
 private fun EffectsInspector(
     state: ZenvuUiState,
     onOpenEffectLibrary: () -> Unit,
+    onApplyEffectCombo: (Int) -> Unit,
     onUpdateConfig: (Boolean, (Config) -> Unit) -> Unit
 ) {
     val cfg = state.config
@@ -368,6 +485,21 @@ private fun EffectsInspector(
         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
         Text("Adicionar efeito na timeline (${state.effectClips.size})")
+    }
+
+    Text("Combos de efeitos", style = MaterialTheme.typography.labelLarge)
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        listOf("Drop Intenso", "Clean Lo-Fi", "Glitch Club").forEachIndexed { idx, label ->
+            FilterChip(
+                selected = false,
+                onClick = { onApplyEffectCombo(idx) },
+                label = { Text(label) },
+                modifier = Modifier.testTag("effect_combo_$idx")
+            )
+        }
     }
 
     Text("Sistema de partículas GPU", style = MaterialTheme.typography.labelLarge)
@@ -419,6 +551,9 @@ private fun EffectsInspector(
     }
 
     Text("Reatividade GPU global", style = MaterialTheme.typography.labelLarge)
+    LabeledSlider("Sensibilidade da batida", cfg.beatSensitivity, 0.2f..1.4f, "${(cfg.beatSensitivity * 100).roundToInt()}%") { v ->
+        onUpdateConfig(false) { it.beatSensitivity = v }
+    }
     ToggleRow("Tremor no grave (Bass Shake)", cfg.bassShake) { v -> onUpdateConfig(true) { it.bassShake = v } }
     if (cfg.bassShake) {
         LabeledSlider("Força do tremor", cfg.shakeStrength, 0.1f..1.5f, "${(cfg.shakeStrength * 100).roundToInt()}%") { v ->
@@ -435,9 +570,19 @@ private fun EffectsInspector(
         }
     }
     ToggleRow("Ondas de choque (Shockwave)", cfg.shockwave) { v -> onUpdateConfig(true) { it.shockwave = v } }
+    if (cfg.shockwave) {
+        LabeledSlider("Força da onda", cfg.shockwaveStrength, 0.1f..1.5f, "${(cfg.shockwaveStrength * 100).roundToInt()}%") { v ->
+            onUpdateConfig(false) { it.shockwaveStrength = v }
+        }
+    }
     ToggleRow("Pulso de cor na batida", cfg.colorOnBeat) { v -> onUpdateConfig(true) { it.colorOnBeat = v } }
     ToggleRow("Flash na batida", cfg.beatFlash) { v -> onUpdateConfig(true) { it.beatFlash = v } }
     ToggleRow("Granulado cinematográfico", cfg.grainEnabled) { v -> onUpdateConfig(true) { it.grainEnabled = v } }
+    if (cfg.grainEnabled) {
+        LabeledSlider("Intensidade do granulado", cfg.grainAmount, 0.05f..0.8f, "${(cfg.grainAmount * 100).roundToInt()}%") { v ->
+            onUpdateConfig(false) { it.grainAmount = v }
+        }
+    }
 }
 
 @Composable
@@ -586,6 +731,41 @@ private fun BackgroundInspector(
     }
 
     if (cfg.bgMediaPath.isNotBlank()) {
+        val kindLabel = when (cfg.bgMediaKind) {
+            Config.BG_MEDIA_VIDEO -> "Vídeo ativo no fundo"
+            Config.BG_MEDIA_GIF -> "GIF animado ativo no fundo"
+            else -> "Foto ativa no fundo"
+        }
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = kindLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+                Text(
+                    text = "Ativo",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        if (cfg.bgMediaKind != Config.BG_MEDIA_NONE) {
+            ToggleRow("Repetir vídeo/GIF em loop", cfg.bgMediaLoop) { v ->
+                onUpdateConfig(true) { it.bgMediaLoop = v }
+            }
+        }
         OutlinedButton(
             onClick = onClearBg,
             modifier = Modifier

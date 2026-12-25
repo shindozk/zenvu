@@ -56,7 +56,10 @@ class MainActivity : ComponentActivity() {
             val exportSnap by viewModel.exportSnapshot.collectAsStateWithLifecycle()
             val navController = rememberNavController()
 
-            ZenvuTheme(accentIndex = state.settings.accentIndex) {
+            ZenvuTheme(
+                accentIndex = state.settings.accentIndex,
+                themeMode = state.settings.themeMode
+            ) {
                 LaunchedEffect(deepLinkExport, deepLinkProjectId) {
                     if (deepLinkExport && deepLinkProjectId.isNotBlank()) {
                         val proj = state.projects.find { it.id == deepLinkProjectId }
@@ -133,6 +136,10 @@ class MainActivity : ComponentActivity() {
                             onSetTimelineZoom = viewModel::setTimelineZoom,
                             onSetActiveTool = viewModel::setActiveTool,
                             onSetFullscreen = viewModel::setFullscreen,
+                            onApplyPreset = viewModel::applyVisualPreset,
+                            onRandomizeVisual = viewModel::randomizeVisualizer,
+                            onResetVisual = viewModel::resetVisualizerToDefaults,
+                            onApplyEffectCombo = viewModel::applyEffectCombo,
                             onUpdateConfig = viewModel::updateConfig,
                             onRequestAudioLibrary = viewModel::loadDeviceAudioLibrary,
                             onPickAudioUri = { uri -> viewModel.loadAudioUri(uri, autoPlay = true) },
@@ -157,6 +164,8 @@ class MainActivity : ComponentActivity() {
                         SettingsScreen(
                             settings = state.settings,
                             gpuLabel = state.gpuLabel,
+                            getCacheSizeBytes = viewModel::getCacheSizeBytes,
+                            onClearCache = viewModel::clearAppCache,
                             onUpdateSettings = viewModel::updateSettings,
                             onBack = { navController.popBackStack() }
                         )

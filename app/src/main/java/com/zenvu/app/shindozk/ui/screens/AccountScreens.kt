@@ -30,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Shield
@@ -39,6 +40,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -46,6 +48,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,18 +66,33 @@ import com.zenvu.app.shindozk.BuildConfig
 import com.zenvu.app.shindozk.R
 import com.zenvu.app.shindozk.core.GpuInfo
 import com.zenvu.app.shindozk.ui.theme.AccentNames
+import com.zenvu.app.shindozk.ui.theme.ThemeModeNames
 import com.zenvu.app.shindozk.ui.theme.buildStudioColorScheme
 import com.zenvu.app.shindozk.ui.viewmodel.ZenvuSettings
+import java.util.Locale
+
+private fun formatStorageSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> String.format(Locale.getDefault(), "%.1f MB", bytes / (1024f * 1024f))
+    bytes >= 1024L -> "${bytes / 1024L} KB"
+    else -> "$bytes B"
+}
 
 @Composable
 fun SettingsScreen(
     settings: ZenvuSettings,
     gpuLabel: String,
+    getCacheSizeBytes: () -> Long,
+    onClearCache: () -> Long,
     onUpdateSettings: ((ZenvuSettings) -> ZenvuSettings) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val maxAccent = if (Build.VERSION.SDK_INT >= 31) 4 else 3
+    var cacheBytes by remember { mutableLongStateOf(getCacheSizeBytes()) }
+    val useDark = when (settings.themeMode) {
+        1 -> true
+        2 -> false
+        else -> androidx.compose.foundation.isSystemInDarkTheme()
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -106,9 +124,24 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            SettingsCard("Aparência & Tema") {
+            SettingsCard("Aparência & Material You") {
                 Text(
-                    text = "Paleta de destaque",
+                    text = "Modo de tema",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeModeNames.forEachIndexed { modeIdx, modeLabel ->
+                        FilterChip(
+                            selected = settings.themeMode == modeIdx,
+                            onClick = { onUpdateSettings { it.copy(themeMode = modeIdx) } },
+                            label = { Text(modeLabel) }
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Paleta de cores",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -116,12 +149,12 @@ fun SettingsScreen(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    for (idx in 0..maxAccent) {
+                    AccentNames.forEachIndexed { idx, name ->
                         val selected = settings.accentIndex == idx
-                        val swatch = if (idx < 4) buildStudioColorScheme(idx).primary else MaterialTheme.colorScheme.primary
+                        val swatch = if (idx == 0) MaterialTheme.colorScheme.primary else buildStudioColorScheme(idx, useDark).primary
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(
                                     if (selected) MaterialTheme.colorScheme.primaryContainer
                                     else MaterialTheme.colorScheme.surfaceContainerHigh
@@ -129,7 +162,7 @@ fun SettingsScreen(
                                 .border(
                                     1.dp,
                                     if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                    RoundedCornerShape(12.dp)
+                                    RoundedCornerShape(14.dp)
                                 )
                                 .clickable { onUpdateSettings { it.copy(accentIndex = idx) } }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -142,7 +175,7 @@ fun SettingsScreen(
                                     .clip(CircleShape)
                                     .background(swatch)
                             )
-                            Text(AccentNames[idx], style = MaterialTheme.typography.labelLarge)
+                            Text(name, style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -215,6 +248,48 @@ fun SettingsScreen(
                         checked = settings.soundEnabled,
                         onCheckedChange = { v -> onUpdateSettings { it.copy(soundEnabled = v) } }
                     )
+                }
+            }
+
+            SettingsCard("Armazenamento & Cache") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Cache temporário", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Arquivos temporários de preview e exportação",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = formatStorageSize(cacheBytes),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        val freed = onClearCache()
+                        cacheBytes = getCacheSizeBytes()
+                        Toast.makeText(
+                            context,
+                            if (freed > 0L) "Liberado ${formatStorageSize(freed)} de cache" else "Cache já está limpo",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("settings_clear_cache_button")
+                ) {
+                    Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("Limpar cache temporário")
                 }
             }
 

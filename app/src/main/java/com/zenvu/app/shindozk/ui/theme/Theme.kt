@@ -1,159 +1,276 @@
 package com.zenvu.app.shindozk.ui.theme
 
+import android.app.Activity
 import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.core.view.WindowCompat
 
+/**
+ * Tokens semânticos derivados exclusivamente do Material You (MaterialTheme.colorScheme),
+ * mantendo contraste e adaptação automática ao papel de parede e ao tema claro/escuro do sistema.
+ */
 @Immutable
 data class ZenvuStudioPalette(
-    val canvasObsidian: Color = Color(0xFF090A0F),
-    val panelSurface: Color = Color(0xFF12141C),
-    val panelElevated: Color = Color(0xFF191C26),
-    val panelHighest: Color = Color(0xFF232734),
-    val hairline: Color = Color(0x1FFFFFFF),
-    val hairlineStrong: Color = Color(0x36FFFFFF),
-    val accentCyan: Color = Color(0xFF38BDF8),
-    val accentLime: Color = Color(0xFFD9F26B),
-    val accentCoral: Color = Color(0xFFF28AB2),
-    val timelineBg: Color = Color(0xFF0E1016),
-    val timelineGrid: Color = Color(0x14FFFFFF)
+    val canvas: Color,
+    val deckSurface: Color,
+    val panelSurface: Color,
+    val panelElevated: Color,
+    val panelHighest: Color,
+    val circleButton: Color,
+    val hairline: Color,
+    val hairlineStrong: Color,
+    val laneAudio: Color,
+    val laneAudioContent: Color,
+    val laneText: Color,
+    val laneTextContent: Color,
+    val laneFx: Color,
+    val laneFxContent: Color,
+    val laneMediaStart: Color,
+    val laneMediaEnd: Color,
+    val timelineBg: Color,
+    val isDark: Boolean
 )
 
-val LocalStudioPalette = staticCompositionLocalOf { ZenvuStudioPalette() }
+val LocalStudioPalette = staticCompositionLocalOf {
+    ZenvuStudioPalette(
+        canvas = Color.Unspecified,
+        deckSurface = Color.Unspecified,
+        panelSurface = Color.Unspecified,
+        panelElevated = Color.Unspecified,
+        panelHighest = Color.Unspecified,
+        circleButton = Color.Unspecified,
+        hairline = Color.Unspecified,
+        hairlineStrong = Color.Unspecified,
+        laneAudio = Color.Unspecified,
+        laneAudioContent = Color.Unspecified,
+        laneText = Color.Unspecified,
+        laneTextContent = Color.Unspecified,
+        laneFx = Color.Unspecified,
+        laneFxContent = Color.Unspecified,
+        laneMediaStart = Color.Unspecified,
+        laneMediaEnd = Color.Unspecified,
+        timelineBg = Color.Unspecified,
+        isDark = true
+    )
+}
 
 val ZenvuShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
+    large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
 
 val AccentNames = listOf(
+    "Material You",
+    "Azul Studio",
     "Violeta Neon",
-    "Cobalto Ice",
     "Sunset Coral",
-    "Esmeralda Studio",
-    "Material You"
+    "Esmeralda"
 )
 
-fun buildStudioColorScheme(accentIdx: Int): ColorScheme {
-    val primary: Color
-    val onPrimary: Color
-    val primaryContainer: Color
-    val onPrimaryContainer: Color
-    val secondary: Color
-    val secondaryContainer: Color
-    val tertiary: Color
+val ThemeModeNames = listOf(
+    "Sistema",
+    "Escuro",
+    "Claro"
+)
 
-    when (accentIdx.coerceIn(0, 3)) {
+fun buildStudioColorScheme(accentIdx: Int, dark: Boolean): ColorScheme {
+    val seedPrimary: Color
+    val seedSecondary: Color
+    val seedTertiary: Color
+
+    when (accentIdx) {
         1 -> {
-            primary = Color(0xFF4D8BFF)
-            onPrimary = Color(0xFF031538)
-            primaryContainer = Color(0xFF172C57)
-            onPrimaryContainer = Color(0xFFD6E4FF)
-            secondary = Color(0xFF38BDF8)
-            secondaryContainer = Color(0xFF122B3B)
-            tertiary = Color(0xFFA78BFA)
+            seedPrimary = Color(0xFF2563EB)
+            seedSecondary = Color(0xFF7C3AED)
+            seedTertiary = Color(0xFF0EA5E9)
         }
         2 -> {
-            primary = Color(0xFFFF6B9A)
-            onPrimary = Color(0xFF3B0619)
-            primaryContainer = Color(0xFF4C1429)
-            onPrimaryContainer = Color(0xFFFFD8E4)
-            secondary = Color(0xFFFFB86B)
-            secondaryContainer = Color(0xFF3C2611)
-            tertiary = Color(0xFF7DE8E0)
+            seedPrimary = Color(0xFF7C3AED)
+            seedSecondary = Color(0xFF0EA5E9)
+            seedTertiary = Color(0xFFEA580C)
         }
         3 -> {
-            primary = Color(0xFF34D399)
-            onPrimary = Color(0xFF032A1C)
-            primaryContainer = Color(0xFF0F3D2D)
-            onPrimaryContainer = Color(0xFFBCF8DF)
-            secondary = Color(0xFFD9F26B)
-            secondaryContainer = Color(0xFF283412)
-            tertiary = Color(0xFF38BDF8)
+            seedPrimary = Color(0xFFE11D48)
+            seedSecondary = Color(0xFFEA580C)
+            seedTertiary = Color(0xFF0284C7)
+        }
+        4 -> {
+            seedPrimary = Color(0xFF059669)
+            seedSecondary = Color(0xFF0284C7)
+            seedTertiary = Color(0xFFD97706)
         }
         else -> {
-            primary = Color(0xFFB8A1FF)
-            onPrimary = Color(0xFF1B0E47)
-            primaryContainer = Color(0xFF2E215E)
-            onPrimaryContainer = Color(0xFFE7DEFF)
-            secondary = Color(0xFF38BDF8)
-            secondaryContainer = Color(0xFF142D3F)
-            tertiary = Color(0xFFE6BADA)
+            seedPrimary = Color(0xFF4F6BFF)
+            seedSecondary = Color(0xFF7B5EA7)
+            seedTertiary = Color(0xFFB55D7A)
         }
     }
 
-    return darkColorScheme(
-        primary = primary,
-        onPrimary = onPrimary,
-        primaryContainer = primaryContainer,
-        onPrimaryContainer = onPrimaryContainer,
-        secondary = secondary,
-        onSecondary = Color(0xFF071A24),
-        secondaryContainer = secondaryContainer,
-        onSecondaryContainer = Color(0xFFD4F1FF),
-        tertiary = tertiary,
-        onTertiary = Color(0xFF181020),
-        tertiaryContainer = Color(0xFF2D2036),
-        onTertiaryContainer = Color(0xFFF6D9EE),
-        background = Color(0xFF090A0F),
-        onBackground = Color(0xFFF2F4FA),
-        surface = Color(0xFF101219),
-        onSurface = Color(0xFFF2F4FA),
-        surfaceVariant = Color(0xFF1B1E28),
-        onSurfaceVariant = Color(0xFFA8B0C2),
-        surfaceContainerLowest = Color(0xFF07080C),
-        surfaceContainerLow = Color(0xFF11131B),
-        surfaceContainer = Color(0xFF161923),
-        surfaceContainerHigh = Color(0xFF1E222F),
-        surfaceContainerHighest = Color(0xFF262B3A),
-        outline = Color(0xFF3A4052),
-        outlineVariant = Color(0xFF252936),
-        error = Color(0xFFFF6B7A),
-        onError = Color(0xFF3C040D),
-        errorContainer = Color(0xFF4D121B),
-        onErrorContainer = Color(0xFFFFDAD9)
-    )
+    return if (dark) {
+        darkColorScheme(
+            primary = when (accentIdx) {
+                2 -> Color(0xFFCBB6FF)
+                3 -> Color(0xFFFFB2BE)
+                4 -> Color(0xFF7CD9B2)
+                1 -> Color(0xFFAEC6FF)
+                else -> Color(0xFFB9C3FF)
+            },
+            onPrimary = when (accentIdx) {
+                2 -> Color(0xFF331B75)
+                3 -> Color(0xFF660020)
+                4 -> Color(0xFF003824)
+                1 -> Color(0xFF002D6E)
+                else -> Color(0xFF1F2A6B)
+            },
+            primaryContainer = when (accentIdx) {
+                2 -> Color(0xFF4B358D)
+                3 -> Color(0xFF8E1437)
+                4 -> Color(0xFF005136)
+                1 -> Color(0xFF0F449C)
+                else -> Color(0xFF364283)
+            },
+            onPrimaryContainer = Color(0xFFECEEFF),
+            secondary = when (accentIdx) {
+                2 -> Color(0xFF9AD0F5)
+                3 -> Color(0xFFFFB891)
+                4 -> Color(0xFF8ED1F0)
+                1 -> Color(0xFFCFBCFF)
+                else -> Color(0xFFC9C3DC)
+            },
+            onSecondary = Color(0xFF281F3D),
+            secondaryContainer = Color(0xFF3A344B),
+            onSecondaryContainer = Color(0xFFEAE2FF),
+            tertiary = when (accentIdx) {
+                2 -> Color(0xFFFFB593)
+                3 -> Color(0xFF93CCFF)
+                4 -> Color(0xFFF6C46D)
+                1 -> Color(0xFF8FD3F4)
+                else -> Color(0xFFECB8CA)
+            },
+            onTertiary = Color(0xFF472531),
+            tertiaryContainer = Color(0xFF5D3846),
+            onTertiaryContainer = Color(0xFFFFD9E5),
+            background = Color(0xFF111318),
+            onBackground = Color(0xFFE2E2E9),
+            surface = Color(0xFF111318),
+            onSurface = Color(0xFFE2E2E9),
+            surfaceVariant = Color(0xFF44474F),
+            onSurfaceVariant = Color(0xFFC4C6D0),
+            surfaceContainerLowest = Color(0xFF0C0E13),
+            surfaceContainerLow = Color(0xFF191B20),
+            surfaceContainer = Color(0xFF1D2026),
+            surfaceContainerHigh = Color(0xFF282A2F),
+            surfaceContainerHighest = Color(0xFF33353A),
+            outline = Color(0xFF8E9099),
+            outlineVariant = Color(0xFF44474F)
+        )
+    } else {
+        lightColorScheme(
+            primary = seedPrimary,
+            onPrimary = Color.White,
+            primaryContainer = Color(0xFFE0E6FF),
+            onPrimaryContainer = Color(0xFF0B1C54),
+            secondary = seedSecondary,
+            onSecondary = Color.White,
+            secondaryContainer = Color(0xFFEDE7FF),
+            onSecondaryContainer = Color(0xFF27184A),
+            tertiary = seedTertiary,
+            onTertiary = Color.White,
+            tertiaryContainer = Color(0xFFFFD9E3),
+            onTertiaryContainer = Color(0xFF3D0C20),
+            background = Color(0xFFF9F9FF),
+            onBackground = Color(0xFF191C22),
+            surface = Color(0xFFF9F9FF),
+            onSurface = Color(0xFF191C22),
+            surfaceVariant = Color(0xFFE1E2EC),
+            onSurfaceVariant = Color(0xFF44474F),
+            surfaceContainerLowest = Color(0xFFFFFFFF),
+            surfaceContainerLow = Color(0xFFF3F3FA),
+            surfaceContainer = Color(0xFFEDEDF4),
+            surfaceContainerHigh = Color(0xFFE7E8EF),
+            surfaceContainerHighest = Color(0xFFE1E2E9),
+            outline = Color(0xFF74777F),
+            outlineVariant = Color(0xFFC4C6D0)
+        )
+    }
 }
 
 @Composable
 fun ZenvuTheme(
     accentIndex: Int = 0,
+    themeMode: Int = 0, // 0=Sistema, 1=Escuro, 2=Claro
     content: @Composable () -> Unit
 ) {
+    val systemDark = isSystemInDarkTheme()
+    val useDark = when (themeMode) {
+        1 -> true
+        2 -> false
+        else -> systemDark
+    }
     val context = LocalContext.current
-    val baseScheme = if (accentIndex == 4 && Build.VERSION.SDK_INT >= 31) {
-        val dyn = dynamicDarkColorScheme(context)
-        dyn.copy(
-            background = Color(0xFF090A0F),
-            surface = Color(0xFF101219),
-            surfaceContainerLowest = Color(0xFF07080C),
-            surfaceContainerLow = Color(0xFF11131B),
-            surfaceContainer = Color(0xFF161923),
-            surfaceContainerHigh = Color(0xFF1E222F),
-            surfaceContainerHighest = Color(0xFF262B3A)
-        )
+
+    // Default accentIndex == 0 uses authentic Android 12+ Material You Dynamic Color!
+    val colorScheme = if (accentIndex == 0 && Build.VERSION.SDK_INT >= 31) {
+        if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else {
-        buildStudioColorScheme(accentIndex)
+        buildStudioColorScheme(accentIndex, useDark)
     }
 
-    val studioPalette = ZenvuStudioPalette()
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !useDark
+                isAppearanceLightNavigationBars = !useDark
+            }
+        }
+    }
+
+    val studioPalette = ZenvuStudioPalette(
+        canvas = colorScheme.background,
+        deckSurface = colorScheme.surfaceContainerLow,
+        panelSurface = colorScheme.surfaceContainer,
+        panelElevated = colorScheme.surfaceContainerHigh,
+        panelHighest = colorScheme.surfaceContainerHighest,
+        circleButton = colorScheme.surfaceContainerHigh,
+        hairline = colorScheme.outlineVariant.copy(alpha = if (useDark) 0.38f else 0.55f),
+        hairlineStrong = colorScheme.outline.copy(alpha = if (useDark) 0.42f else 0.48f),
+        laneAudio = colorScheme.primary,
+        laneAudioContent = colorScheme.onPrimary,
+        laneText = colorScheme.secondary,
+        laneTextContent = colorScheme.onSecondary,
+        laneFx = colorScheme.tertiary,
+        laneFxContent = colorScheme.onTertiary,
+        laneMediaStart = colorScheme.primaryContainer,
+        laneMediaEnd = colorScheme.tertiaryContainer,
+        timelineBg = colorScheme.surfaceContainerLow,
+        isDark = useDark
+    )
+
     CompositionLocalProvider(LocalStudioPalette provides studioPalette) {
         MaterialTheme(
-            colorScheme = baseScheme,
+            colorScheme = colorScheme,
             typography = ZenvuTypography,
             shapes = ZenvuShapes,
             content = content
