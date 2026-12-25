@@ -33,7 +33,7 @@ import java.net.URL
 private const val TAG = "AiAgentService"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
-private const val MAX_TOOL_TURNS = 6
+private const val MAX_TOOL_TURNS = 8
 
 private val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -50,22 +50,27 @@ data class AiTurnResult(
 
 class AiAgentService {
 
-    private fun systemPromptFor(langCode: String): String {
+    private fun systemPromptFor(langCode: String, stateSnapshot: String = ""): String {
         val replyLang = when (langCode) {
             "pt" -> "Always reply in Portuguese (Brazil) in a direct, friendly, helpful way."
             "es" -> "Always reply in Spanish in a direct, friendly, helpful way."
             else -> "Always reply in English in a direct, friendly, helpful way."
         }
+        val stateBlock = if (stateSnapshot.isNotBlank()) {
+            "\n\n[CURRENT PROJECT & MULTI-LANE TIMELINE STATE]\n$stateSnapshot"
+        } else {
+            ""
+        }
         return """
             You are Zenvu AI Copilot — an expert CapCut-style GPU video & audio visualizer assistant.
             $replyLang
-            You have real tools that immediately modify the project, OpenGL ES 3.0 visualizer, particles, beat-reactive FX, timeline effect clips, text overlays, background, watermark, and export format.
+            You have real tools that immediately modify the project, OpenGL ES 3.0 visualizer, particles, beat-reactive FX, multi-lane timeline effect clips (overlapping effects get separate FX 1, FX 2, FX 3... rows automatically), text overlays, background, watermark, and export format.
             Rules:
             1. Whenever the user asks to change something or apply a style, CALL THE TOOLS immediately instead of only describing steps.
-            2. Whenever you need to inspect current state before editing or deleting effects, call `get_project_state`.
-            3. You may chain multiple tools in one turn (e.g., set style + set palette + add timeline effect + set aspect ratio).
-            4. For broad requests ("Reels setup", "beat drop impact", "lofi vibe"), use `apply_skill_workflow` or combine specific tools for a complete result.
-            5. After executing tools, summarize clearly in 1–3 concise sentences what was changed.
+            2. You already receive the current studio & timeline state below; call `get_project_state` only if you need a fresh read after several edits.
+            3. Use `batch_add_timeline_effects`, `move_or_resize_timeline_effect`, `duplicate_timeline_effect`, or `add_timeline_effect` to craft precise multi-lane timeline sequences.
+            4. For broad requests ("Reels setup", "beat drop impact", "lofi vibe", "beat sequence"), use `apply_skill_workflow` or combine specific tools in one turn.
+            5. After executing tools, summarize clearly in 1–3 concise sentences what was changed.$stateBlock
         """.trimIndent()
     }
 
@@ -95,10 +100,15 @@ class AiAgentService {
         Tool.functionDeclarations(declarations)
     }
 
-    private fun buildGeminiModel(modelName: String, budgetTokens: Int, langCode: String): GenerativeModel =
+    private fun buildGeminiModel(
+        modelName: String,
+        budgetTokens: Int,
+        langCode: String,
+        stateSnapshot: String
+    ): GenerativeModel =
         Firebase.ai.generativeModel(
             modelName = modelName,
-            systemInstruction = content { text(systemPromptFor(langCode)) },
+            systemInstruction = content { text(systemPromptFor(langCode, stateSnapshot)) },
             tools = listOf(geminiTool),
             generationConfig = generationConfig {
                 maxOutputTokens = 4096
@@ -119,6 +129,13 @@ class AiAgentService {
     ): AiTurnResult {
         val provider = prefs.activeProvider
         val settings = prefs.settingsFor(provider)
+        val stateSnapshot = withContext(Dispatchers.Main) {
+            try {
+                bridge.inspectStateJson().toString()
+            } catch (_: Exception) {
+                ""
+            }
+        }
 
         return when (provider) {
             AiProviderKind.GEMINI_CLOUD -> {
@@ -133,6 +150,7 @@ class AiAgentService {
                         settings = settings.copy(baseUrl = effectiveBase, modelId = mappedModel),
                         bridge = bridge,
                         langCode = langCode,
+                        stateSnapshot = stateSnapshot,
                         onToolExecuted = onToolExecuted
                     )
                 } else {
@@ -142,6 +160,7 @@ class AiAgentService {
                         customModelName = settings.modelId,
                         bridge = bridge,
                         langCode = langCode,
+                        stateSnapshot = stateSnapshot,
                         onToolExecuted = onToolExecuted
                     )
                 }
@@ -157,6 +176,7 @@ class AiAgentService {
                         settings = settings.copy(baseUrl = effectiveBase),
                         bridge = bridge,
                         langCode = langCode,
+                        stateSnapshot = stateSnapshot,
                         onToolExecuted = onToolExecuted
                     )
                 } else {
@@ -166,6 +186,7 @@ class AiAgentService {
                         settings = settings.copy(baseUrl = effectiveBase),
                         bridge = bridge,
                         langCode = langCode,
+                        stateSnapshot = stateSnapshot,
                         onToolExecuted = onToolExecuted
                     )
                 }
@@ -182,6 +203,7 @@ class AiAgentService {
                 settings = settings.copy(baseUrl = normalizeOpenAiBaseUrl(provider, settings.baseUrl)),
                 bridge = bridge,
                 langCode = langCode,
+                stateSnapshot = stateSnapshot,
                 onToolExecuted = onToolExecuted
             )
         }
@@ -377,12 +399,13 @@ class AiAgentService {
         customModelName: String,
         bridge: EditorBridge,
         langCode: String,
+        stateSnapshot: String,
         onToolExecuted: suspend (AiToolExecutionRecord) -> Unit
     ): AiTurnResult {
         val primaryName = customModelName.ifBlank { "gemini-4-hydrogen" }
         val budget = if (primaryName.contains("lite", ignoreCase = true)) 0 else 512
-        val primary = buildGeminiModel(primaryName, budget, langCode)
-        val fallback = buildGeminiModel("gemini-3.5-flash-lite", 0, langCode)
+        val primary = buildGeminiModel(primaryName, budget, langCode, stateSnapshot)
+        val fallback = buildGeminiModel("gemini-3.5-flash-lite", 0, langCode, stateSnapshot)
 
         val chatHistory = history
             .filter { !it.isError && it.text.isNotBlank() }
@@ -433,129 +456,6 @@ class AiAgentService {
         )
     }
 
-    private suspend fun runGeminiRestAgentTurn(
-        userPrompt: String,
-        history: List<AiChatMessage>,
-        settings: AiProviderSettings,
-        bridge: EditorBridge,
-        langCode: String,
-        onToolExecuted: suspend (AiToolExecutionRecord) -> Unit
-    ): AiTurnResult {
-        val rawModel = settings.modelId.trim()
-        val effectiveModel = when {
-            rawModel.isBlank() ||
-                rawModel.equals("gemini-4-hydrogen", ignoreCase = true) ||
-                rawModel.equals("gemini-3.5-flash-lite", ignoreCase = true) ||
-                rawModel.equals("gemini-3.8-flash", ignoreCase = true) -> "gemini-2.5-flash"
-            else -> rawModel.removePrefix("models/")
-        }
-
-        val baseUrl = settings.baseUrl.ifBlank { AiProviderKind.GEMINI_CLOUD.defaultBaseUrl }.trimEnd('/')
-        val endpoint = "$baseUrl/models/$effectiveModel:generateContent?key=${settings.apiKey.trim()}"
-
-        val contents = JSONArray().apply {
-            history.filter { !it.isError && it.text.isNotBlank() }.takeLast(12).forEach { msg ->
-                put(
-                    JSONObject()
-                        .put("role", if (msg.role == AiRole.USER) "user" else "model")
-                        .put("parts", JSONArray().put(JSONObject().put("text", msg.text)))
-                )
-            }
-            put(
-                JSONObject()
-                    .put("role", "user")
-                    .put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))
-            )
-        }
-
-        val toolsArr = JSONArray().put(
-            JSONObject().put("functionDeclarations", EditorToolExecutor.toGeminiFunctionDeclarations())
-        )
-        val systemInstruction = JSONObject().put(
-            "parts",
-            JSONArray().put(JSONObject().put("text", systemPromptFor(langCode)))
-        )
-
-        val executedRecords = mutableListOf<AiToolExecutionRecord>()
-        var replyText = ""
-
-        for (step in 0 until MAX_TOOL_TURNS) {
-            val body = JSONObject().apply {
-                put("systemInstruction", systemInstruction)
-                put("contents", contents)
-                put("tools", toolsArr)
-            }
-            val respJson = withContext(Dispatchers.IO) {
-                postJson(endpoint, mapOf("Content-Type" to "application/json"), body.toString())
-            }
-
-            val candidates = respJson.optJSONArray("candidates")
-                ?: throw IllegalStateException("Invalid Gemini API response (no candidates).")
-            if (candidates.length() == 0) {
-                throw IllegalStateException("Gemini API returned empty candidates.")
-            }
-
-            val modelContent = candidates.getJSONObject(0).optJSONObject("content")
-                ?: throw IllegalStateException("Gemini API returned empty content.")
-            contents.put(modelContent)
-
-            val parts = modelContent.optJSONArray("parts") ?: JSONArray()
-            val fnCalls = mutableListOf<JSONObject>()
-            val textParts = mutableListOf<String>()
-
-            for (i in 0 until parts.length()) {
-                val p = parts.getJSONObject(i)
-                val fc = p.optJSONObject("functionCall")
-                if (fc != null) {
-                    fnCalls.add(fc)
-                } else {
-                    val txt = p.optString("text", "")
-                    if (txt.isNotBlank()) textParts.add(txt)
-                }
-            }
-
-            if (fnCalls.isNotEmpty()) {
-                val respParts = JSONArray()
-                for (fc in fnCalls) {
-                    val fnName = fc.optString("name")
-                    val argsObj = fc.optJSONObject("args") ?: JSONObject()
-                    val (record, resultJson) = withContext(Dispatchers.Main) {
-                        EditorToolExecutor.execute(bridge, fnName, argsObj)
-                    }
-                    executedRecords.add(record)
-                    onToolExecuted(record)
-
-                    respParts.put(
-                        JSONObject().put(
-                            "functionResponse",
-                            JSONObject()
-                                .put("name", fnName)
-                                .put("response", resultJson)
-                        )
-                    )
-                }
-                contents.put(
-                    JSONObject()
-                        .put("role", "user")
-                        .put("parts", respParts)
-                )
-            } else {
-                replyText = textParts.joinToString("\n").trim()
-                break
-            }
-        }
-
-        if (replyText.isBlank()) {
-            replyText = doneFallbackText(langCode, executedRecords.size)
-        }
-
-        return AiTurnResult(
-            replyText = replyText,
-            executedTools = executedRecords,
-            providerLabel = "Gemini · $effectiveModel"
-        )
-    }
-
     private suspend fun <T> runWithGeminiFallback(
         primary: GenerativeModel,
         fallback: GenerativeModel,
@@ -592,6 +492,7 @@ class AiAgentService {
         settings: AiProviderSettings,
         bridge: EditorBridge,
         langCode: String,
+        stateSnapshot: String,
         onToolExecuted: suspend (AiToolExecutionRecord) -> Unit
     ): AiTurnResult {
         if (provider.requiresKey && settings.apiKey.isBlank()) {
@@ -600,7 +501,7 @@ class AiAgentService {
 
         val endpoint = settings.baseUrl.ifBlank { provider.defaultBaseUrl }.trimEnd('/') + "/chat/completions"
         val messages = JSONArray().apply {
-            put(JSONObject().put("role", "system").put("content", systemPromptFor(langCode)))
+            put(JSONObject().put("role", "system").put("content", systemPromptFor(langCode, stateSnapshot)))
             history.filter { !it.isError && it.text.isNotBlank() }.takeLast(12).forEach { msg ->
                 put(
                     JSONObject()
@@ -719,6 +620,7 @@ class AiAgentService {
         settings: AiProviderSettings,
         bridge: EditorBridge,
         langCode: String,
+        stateSnapshot: String,
         onToolExecuted: suspend (AiToolExecutionRecord) -> Unit
     ): AiTurnResult {
         if (settings.apiKey.isBlank()) {
@@ -746,7 +648,7 @@ class AiAgentService {
             val body = JSONObject().apply {
                 put("model", activeModel)
                 put("max_tokens", 2048)
-                put("system", systemPromptFor(langCode))
+                put("system", systemPromptFor(langCode, stateSnapshot))
                 put("messages", messages)
                 put("tools", toolsArray)
             }

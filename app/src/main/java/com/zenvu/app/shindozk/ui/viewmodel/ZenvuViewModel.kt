@@ -122,7 +122,8 @@ data class ZenvuUiState(
     val aiProviderModels: Map<AiProviderKind, ProviderModelsUiState> = emptyMap(),
     val aiMessages: List<AiChatMessage> = emptyList(),
     val isAiThinking: Boolean = false,
-    val aiStatusText: String = ""
+    val aiStatusText: String = "",
+    val isAiSheetOpen: Boolean = false
 )
 
 class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
@@ -168,6 +169,7 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         override fun inspectStateJson(): JSONObject {
             val st = _uiState.value
             val c = st.config
+            val clipLanes = EffectClip.assignLanes(st.effectClips)
             val clipsArr = JSONArray().apply {
                 st.effectClips.forEachIndexed { idx, clip ->
                     put(
@@ -177,6 +179,7 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
                             put("typeId", clip.type)
                             put("startMs", clip.startMs)
                             put("endMs", clip.endMs)
+                            put("lane", clipLanes.getOrElse(idx) { 0 })
                         }
                     )
                 }
@@ -234,33 +237,118 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
                 put("export1080p", c.export1080p)
                 put("exportFps", c.exportFps)
                 put("logoEnabled", c.logoEnabled)
-                put("effectClips", clipsArr)
-            }
+            put("effectClips", clipsArr)
+            put("fxLaneCount", max(1, (clipLanes.maxOrNull() ?: -1) + 1))
         }
+    }
 
-        override fun mutateConfig(mutator: (Config) -> Unit) {
-            updateConfig(recordUndo = true, mutator = mutator)
+    override fun mutateConfig(mutator: (Config) -> Unit) {
+        updateConfig(recordUndo = true, mutator = mutator)
+    }
+
+    override fun addTimelineEffect(type: Int, startMs: Long?, endMs: Long?, fullTrack: Boolean): EffectClip {
+        val st = _uiState.value
+        val dur = max(4000L, st.durationMs)
+        val s = when {
+            fullTrack -> 0L
+            startMs != null -> startMs.coerceIn(0L, max(0L, dur - 450L))
+            else -> st.positionMs.coerceIn(0L, max(0L, dur - 500L))
         }
+        val e = when {
+            fullTrack -> dur
+            endMs != null -> endMs.coerceIn(s + 450L, dur)
+            else -> min(dur, s + 2500L)
+        }
+        val clip = EffectClip(type.coerceIn(0, EffectClip.NAMES.lastIndex), s, max(s + 450L, e))
+        val nextList = st.effectClips.toMutableList().apply { add(clip) }
+        updateEffectClips(nextList, selectedIndex = nextList.lastIndex, recordUndo = true)
+        soundFx.play(SoundFx.SUCCESS)
+        return clip
+    }
 
-        override fun addTimelineEffect(type: Int, startMs: Long?, endMs: Long?, fullTrack: Boolean): EffectClip {
-            val st = _uiState.value
-            val dur = max(4000L, st.durationMs)
-            val s = when {
-                fullTrack -> 0L
-                startMs != null -> startMs.coerceIn(0L, max(0L, dur - 450L))
-                else -> st.positionMs.coerceIn(0L, max(0L, dur - 500L))
-            }
-            val e = when {
-                fullTrack -> dur
-                endMs != null -> endMs.coerceIn(s + 450L, dur)
-                else -> min(dur, s + 2500L)
-            }
+    override fun batchAddTimelineEffects(specs: List<Triple<Int, Long?, Long?>>): List<EffectClip> {
+        val st = _uiState.value
+        val dur = max(4000L, st.durationMs)
+        val nextList = st.effectClips.toMutableList()
+        val added = mutableListOf<EffectClip>()
+        for ((type, rawStart, rawEnd) in specs) {
+            val s = (rawStart ?: st.positionMs).coerceIn(0L, max(0L, dur - 450L))
+            val e = (rawEnd ?: min(dur, s + 2500L)).coerceIn(s + 450L, dur)
             val clip = EffectClip(type.coerceIn(0, EffectClip.NAMES.lastIndex), s, max(s + 450L, e))
-            val nextList = st.effectClips.toMutableList().apply { add(clip) }
+            nextList.add(clip)
+            added.add(clip)
+        }
+        if (added.isNotEmpty()) {
             updateEffectClips(nextList, selectedIndex = nextList.lastIndex, recordUndo = true)
             soundFx.play(SoundFx.SUCCESS)
-            return clip
         }
+        return added
+    }
+
+    override fun moveOrResizeTimelineEffect(
+        index: Int?,
+        typeNameOrId: String?,
+        startMs: Long?,
+        endMs: Long?
+    ): EffectClip? {
+        val st = _uiState.value
+        val list = st.effectClips.toMutableList()
+        if (list.isEmpty()) return null
+        val targetIdx = when {
+            index != null && index in list.indices -> index
+            !typeNameOrId.isNullOrBlank() -> {
+                val resolved = EditorToolExecutor.resolveEffectType(typeNameOrId)
+                list.indexOfLast { it.type == resolved }
+            }
+            st.selectedEffectIndex in list.indices -> st.selectedEffectIndex
+            else -> list.lastIndex
+        }
+        if (targetIdx !in list.indices) return null
+        val cur = list[targetIdx]
+        val dur = max(4000L, st.durationMs)
+        val span = (cur.endMs - cur.startMs).coerceAtLeast(450L)
+        val newStart = (startMs ?: cur.startMs).coerceIn(0L, max(0L, dur - 450L))
+        val newEnd = when {
+            endMs != null -> endMs.coerceIn(newStart + 450L, dur)
+            startMs != null -> min(dur, newStart + span)
+            else -> cur.endMs.coerceIn(newStart + 450L, dur)
+        }
+        val updated = cur.copy(startMs = newStart, endMs = max(newStart + 450L, newEnd))
+        list[targetIdx] = updated
+        updateEffectClips(list, selectedIndex = targetIdx, recordUndo = true)
+        soundFx.play(SoundFx.CHIP)
+        return updated
+    }
+
+    override fun duplicateTimelineEffect(
+        index: Int?,
+        typeNameOrId: String?,
+        startMs: Long?
+    ): EffectClip? {
+        val st = _uiState.value
+        val list = st.effectClips.toMutableList()
+        if (list.isEmpty()) return null
+        val targetIdx = when {
+            index != null && index in list.indices -> index
+            !typeNameOrId.isNullOrBlank() -> {
+                val resolved = EditorToolExecutor.resolveEffectType(typeNameOrId)
+                list.indexOfLast { it.type == resolved }
+            }
+            st.selectedEffectIndex in list.indices -> st.selectedEffectIndex
+            else -> list.lastIndex
+        }
+        if (targetIdx !in list.indices) return null
+        val src = list[targetIdx]
+        val dur = max(4000L, st.durationMs)
+        val len = (src.endMs - src.startMs).coerceAtLeast(450L)
+        val ns = (startMs ?: src.endMs).coerceIn(0L, max(0L, dur - 450L))
+        val ne = min(dur, ns + len)
+        val copy = EffectClip(src.type, ns, max(ns + 450L, ne))
+        list.add(copy)
+        updateEffectClips(list, selectedIndex = list.lastIndex, recordUndo = true)
+        soundFx.play(SoundFx.CHIP)
+        return copy
+    }
 
         override fun removeTimelineEffect(index: Int?, typeNameOrId: String?): Boolean {
             val list = _uiState.value.effectClips.toMutableList()
@@ -700,6 +788,10 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setAiSheetOpen(open: Boolean) {
+        _uiState.update { it.copy(isAiSheetOpen = open) }
+    }
+
     fun clearAiChat() {
         aiJob?.cancel()
         _uiState.update {
@@ -719,6 +811,11 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
     fun sendAiMessage(prompt: String) {
         val clean = prompt.trim()
         if (clean.isEmpty() || _uiState.value.isAiThinking) return
+
+        // If triggered from Home without an active project yet, initialize a clean studio project automatically
+        if (_uiState.value.currentProject == null) {
+            createNewProject(presetIndex = null, startDemo = false)
+        }
 
         val historySnapshot = _uiState.value.aiMessages
         val userMsg = AiChatMessage(

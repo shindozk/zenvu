@@ -164,7 +164,10 @@ data class EditorStrings(
     val timelineAddAudio: String,
     val timelineAddEffect: String,
     val timelineAddText: String,
-    val timelineVisualizerPrefix: (String) -> String
+    val timelineVisualizerPrefix: (String) -> String,
+    val timelineBgLabel: String,
+    val timelineBrandLabel: String,
+    val movableAiButtonCd: String
 )
 
 @Immutable
@@ -458,6 +461,9 @@ data class StudioStrings(
     val timelineAddEffect: String get() = editor.timelineAddEffect
     val timelineAddText: String get() = editor.timelineAddText
     val timelineVisualizerPrefix: (String) -> String get() = editor.timelineVisualizerPrefix
+    val timelineBgLabel: String get() = editor.timelineBgLabel
+    val timelineBrandLabel: String get() = editor.timelineBrandLabel
+    val movableAiButtonCd: String get() = editor.movableAiButtonCd
 
     val noAudioLoaded: String get() = inspectorVisual.noAudioLoaded
     val badgeDemo: String get() = inspectorVisual.badgeDemo
@@ -738,7 +744,10 @@ private fun buildEnglishStrings(): StudioStrings = StudioStrings(
         timelineAddAudio = "+ Add audio",
         timelineAddEffect = "+ Add effect",
         timelineAddText = "+ Add text",
-        timelineVisualizerPrefix = { s -> "Visualizer · $s" }
+        timelineVisualizerPrefix = { s -> "Visualizer · $s" },
+        timelineBgLabel = "Media / Background",
+        timelineBrandLabel = "Watermark / Logo",
+        movableAiButtonCd = "Zenvu AI Copilot (drag to move)"
     ),
     inspectorVisual = InspectorVisualStrings(
         noAudioLoaded = "No audio loaded",
@@ -1018,7 +1027,10 @@ private fun buildPortugueseStrings(): StudioStrings = StudioStrings(
         timelineAddAudio = "+ Adicionar áudio",
         timelineAddEffect = "+ Adicionar efeito",
         timelineAddText = "+ Adicionar texto",
-        timelineVisualizerPrefix = { s -> "Visualizer · $s" }
+        timelineVisualizerPrefix = { s -> "Visualizer · $s" },
+        timelineBgLabel = "Mídia / Fundo",
+        timelineBrandLabel = "Marca d'água / Logo",
+        movableAiButtonCd = "Copiloto Zenvu IA (arraste para mover)"
     ),
     inspectorVisual = InspectorVisualStrings(
         noAudioLoaded = "Sem áudio carregado",
@@ -1277,7 +1289,10 @@ private fun buildSpanishStrings(): StudioStrings {
             dockTools = listOf("Audio", "Estilo", "Efectos", "Texto", "Fondo", "Marca", "Formato"),
             timelineAddAudio = "+ Añadir audio",
             timelineAddEffect = "+ Añadir efecto",
-            timelineAddText = "+ Añadir texto"
+            timelineAddText = "+ Añadir texto",
+            timelineBgLabel = "Fondo / Media",
+            timelineBrandLabel = "Marca de agua / Logo",
+            movableAiButtonCd = "Copiloto Zenvu IA (arrastra para mover)"
         ),
         sheets = en.sheets.copy(
             audioPickerTitle = "Elegir un audio",

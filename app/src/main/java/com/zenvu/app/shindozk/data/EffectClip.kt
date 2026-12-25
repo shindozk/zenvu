@@ -77,5 +77,36 @@ data class EffectClip(
                 "${e.type},${e.startMs.coerceAtLeast(0L)},${e.endMs}"
             }
         }
+
+        /**
+         * Assigns each EffectClip to the lowest horizontal lane (0, 1, 2, ...) where it does not
+         * overlap in time with any earlier clip on that same lane, matching CapCut multi-track lanes.
+         */
+        fun assignLanes(clips: List<EffectClip>): List<Int> {
+            if (clips.isEmpty()) return emptyList()
+            val laneIntervals = mutableListOf<MutableList<Pair<Long, Long>>>()
+            val result = ArrayList<Int>(clips.size)
+            for (clip in clips) {
+                val s = clip.startMs
+                val e = maxOf(s + 1L, clip.endMs)
+                var placedLane = -1
+                for (laneIdx in laneIntervals.indices) {
+                    val occupied = laneIntervals[laneIdx]
+                    val overlaps = occupied.any { (os, oe) -> s < oe && e > os }
+                    if (!overlaps) {
+                        occupied.add(s to e)
+                        placedLane = laneIdx
+                        break
+                    }
+                }
+                if (placedLane < 0) {
+                    laneIntervals.add(mutableListOf(s to e))
+                    placedLane = laneIntervals.lastIndex
+                }
+                result.add(placedLane)
+            }
+            return result
+        }
     }
 }
+

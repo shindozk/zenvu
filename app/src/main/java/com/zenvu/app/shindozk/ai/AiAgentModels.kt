@@ -240,6 +240,12 @@ object ZenvuAiSkills {
                 prompt = "Deixe a edição minimalista e elegante usando o estilo Órbita, partículas de poeira sutis, paleta Material You e remova excessos de efeito."
             ),
             AiSkillTemplate(
+                id = "beat_sync_sequence",
+                title = "Sequência na Batida",
+                subtitle = "Múltiplas faixas FX na timeline",
+                prompt = "Crie uma sequência dinâmica na batida usando batch_add_timeline_effects com Zoom (0–3s), Shake (0–2.5s), Flash (2.5–4s) e Glitch (3.5–6s) distribuídos em faixas separadas na timeline."
+            ),
+            AiSkillTemplate(
                 id = "clear_fx",
                 title = "Limpar Efeitos",
                 subtitle = "Remove clipes da timeline",
@@ -278,6 +284,12 @@ object ZenvuAiSkills {
                 prompt = "Haz la edición minimalista con estilo Órbita, partículas de polvo sutiles, paleta Material You y limpia excesos de efecto."
             ),
             AiSkillTemplate(
+                id = "beat_sync_sequence",
+                title = "Secuencia al Ritmo",
+                subtitle = "Múltiples pistas FX en timeline",
+                prompt = "Crea una secuencia dinámica al ritmo usando batch_add_timeline_effects con Zoom (0–3s), Shake (0–2.5s), Flash (2.5–4s) y Glitch (3.5–6s) en pistas separadas."
+            ),
+            AiSkillTemplate(
                 id = "clear_fx",
                 title = "Limpiar Efectos",
                 subtitle = "Quita clips de la timeline",
@@ -314,6 +326,12 @@ object ZenvuAiSkills {
                 title = "Minimal Clean",
                 subtitle = "Sleek orbit & soft dust",
                 prompt = "Make the edit clean and minimal using Orbit style, subtle dust particles, Material You palette, and remove heavy beat effects."
+            ),
+            AiSkillTemplate(
+                id = "beat_sync_sequence",
+                title = "Beat FX Sequence",
+                subtitle = "Layered multi-lane FX clips",
+                prompt = "Build a rhythmic beat-synced FX sequence using batch_add_timeline_effects with Zoom (0–3s), Shake (0–2.5s), Flash (2.5–4s), and Glitch (3.5–6s) across separate timeline lanes."
             ),
             AiSkillTemplate(
                 id = "clear_fx",

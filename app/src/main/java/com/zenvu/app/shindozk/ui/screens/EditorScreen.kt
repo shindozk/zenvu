@@ -56,7 +56,6 @@ import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -87,7 +86,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.zenvu.app.shindozk.ai.AiProviderKind
 import com.zenvu.app.shindozk.data.Config
 import com.zenvu.app.shindozk.data.EffectClip
 import com.zenvu.app.shindozk.export.ExportProgressSnapshot
@@ -95,7 +93,6 @@ import com.zenvu.app.shindozk.export.ExportRunState
 import com.zenvu.app.shindozk.gpu.GlPreviewView
 import com.zenvu.app.shindozk.ui.components.CapCutTimeline
 import com.zenvu.app.shindozk.ui.components.formatMmSs
-import com.zenvu.app.shindozk.ui.sheets.AiAssistantSheet
 import com.zenvu.app.shindozk.ui.sheets.AudioPickerSheet
 import com.zenvu.app.shindozk.ui.sheets.EffectLibrarySheet
 import com.zenvu.app.shindozk.ui.sheets.ExportSheet
@@ -111,7 +108,6 @@ fun EditorScreen(
     state: ZenvuUiState,
     exportSnapshot: ExportProgressSnapshot,
     openExportOnLaunch: Boolean,
-    openAiOnLaunch: Boolean = false,
     onAttachGlView: (GlPreviewView?) -> Unit,
     onRefreshSnapshot: () -> Unit,
     onBackToHome: () -> Unit,
@@ -148,12 +144,7 @@ fun EditorScreen(
     onClearLogo: () -> Unit,
     onStartExport: (Long) -> Unit,
     onCancelExport: () -> Unit,
-    onResetExportState: () -> Unit,
-    onSendAiMessage: (String) -> Unit,
-    onCancelAi: () -> Unit,
-    onClearAiChat: () -> Unit,
-    onSaveAiProviderConfig: (AiProviderKind, String, String, String) -> Unit,
-    onFetchAiProviderModels: (AiProviderKind, String, String, Boolean) -> Unit = { _, _, _, _ -> }
+    onResetExportState: () -> Unit
 ) {
     val studio = LocalStudioPalette.current
     val s = LocalStudioStrings.current
@@ -162,12 +153,11 @@ fun EditorScreen(
     var showAudioSheet by remember { mutableStateOf(false) }
     var showEffectLibrary by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(openExportOnLaunch) }
-    var showAiSheet by remember { mutableStateOf(openAiOnLaunch) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var renameDraft by remember(state.currentProject?.name) {
         mutableStateOf(state.currentProject?.name.orEmpty())
     }
-    var timelineHeightDp by remember { mutableFloatStateOf(176f) }
+    var timelineHeightDp by remember { mutableFloatStateOf(184f) }
 
     LaunchedEffect(openExportOnLaunch) {
         if (openExportOnLaunch) {
@@ -176,15 +166,8 @@ fun EditorScreen(
         }
     }
 
-    LaunchedEffect(openAiOnLaunch) {
-        if (openAiOnLaunch) {
-            showAiSheet = true
-        }
-    }
-
-    BackHandler {
+    BackHandler(enabled = !state.isAiSheetOpen) {
         when {
-            showAiSheet -> showAiSheet = false
             state.isFullscreen -> onSetFullscreen(false)
             state.activeTool >= 0 -> onSetActiveTool(-1)
             else -> onBackToHome()
@@ -276,59 +259,6 @@ fun EditorScreen(
                                 Icons.Rounded.FullscreenExit,
                                 contentDescription = s.exitFullscreenCd,
                                 tint = Color.White
-                            )
-                        }
-                    }
-                }
-
-                // CapCut-style Floating AI Copilot Button at bottom-end of stage
-                if (!state.isFullscreen) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = if (state.isAiThinking) {
-                            MaterialTheme.colorScheme.tertiaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.primaryContainer
-                        },
-                        contentColor = if (state.isAiThinking) {
-                            MaterialTheme.colorScheme.onTertiaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        },
-                        shadowElevation = 6.dp,
-                        tonalElevation = 4.dp,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 4.dp, bottom = 4.dp)
-                            .minimumInteractiveComponentSize()
-                            .border(
-                                1.2.dp,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                                RoundedCornerShape(24.dp)
-                            )
-                            .clip(RoundedCornerShape(24.dp))
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                showAiSheet = true
-                            }
-                            .testTag("editor_ai_fab")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = s.aiCopilotTitle,
-                                tint = if (state.isAiThinking) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = if (state.isAiThinking) s.aiFabThinking else s.aiFabIdle,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = if (state.isAiThinking) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
                     }
@@ -426,7 +356,9 @@ fun EditorScreen(
                                 onRefreshSnapshot()
                                 showEffectLibrary = true
                             },
-                            onTrackTap = { toolId -> onSetActiveTool(toolId) }
+                            onTrackTap = { toolId -> onSetActiveTool(toolId) },
+                            hasBgMedia = state.config.bgMediaPath.isNotBlank() || state.config.centerImagePath.isNotBlank(),
+                            hasLogoWatermark = state.config.logoEnabled
                         )
 
                         // Docked Inspector Drawer expands cleanly inside the deck
@@ -490,22 +422,6 @@ fun EditorScreen(
             previewSnapshot = state.previewSnapshot,
             onAddEffect = onAddEffect,
             onDismiss = { showEffectLibrary = false }
-        )
-    }
-
-    if (showAiSheet) {
-        AiAssistantSheet(
-            aiPrefs = state.aiPrefs,
-            providerModels = state.aiProviderModels,
-            messages = state.aiMessages,
-            isThinking = state.isAiThinking,
-            statusText = state.aiStatusText,
-            onSendMessage = onSendAiMessage,
-            onCancelAi = onCancelAi,
-            onClearChat = onClearAiChat,
-            onSaveProviderConfig = onSaveAiProviderConfig,
-            onFetchProviderModels = onFetchAiProviderModels,
-            onDismiss = { showAiSheet = false }
         )
     }
 

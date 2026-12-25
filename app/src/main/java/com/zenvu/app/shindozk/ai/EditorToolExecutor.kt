@@ -11,6 +11,9 @@ interface EditorBridge {
     fun inspectStateJson(): JSONObject
     fun mutateConfig(mutator: (Config) -> Unit)
     fun addTimelineEffect(type: Int, startMs: Long?, endMs: Long?, fullTrack: Boolean): EffectClip
+    fun batchAddTimelineEffects(specs: List<Triple<Int, Long?, Long?>>): List<EffectClip>
+    fun moveOrResizeTimelineEffect(index: Int?, typeNameOrId: String?, startMs: Long?, endMs: Long?): EffectClip?
+    fun duplicateTimelineEffect(index: Int?, typeNameOrId: String?, startMs: Long?): EffectClip?
     fun removeTimelineEffect(index: Int?, typeNameOrId: String?): Boolean
     fun clearTimelineEffects()
     fun splitTimelineEffect(atMs: Long?): Boolean
@@ -92,12 +95,38 @@ object EditorToolExecutor {
         ),
         ToolSpec(
             name = "add_timeline_effect",
-            description = "Adiciona um clipe de efeito na linha do tempo. Tipos: shake, zoom, flash, chroma, spin, burst, color, glitch, wave, dolly.",
+            description = "Adiciona um clipe de efeito na linha do tempo. Efeitos sobrepostos no tempo ganham automaticamente sua própria linha (FX 1, FX 2, ...) estilo CapCut. Tipos: shake, zoom, flash, chroma, spin, burst, color, glitch, wave, dolly.",
             parametersJsonSchema = objSchema(
                 "effectType" to strProp("Nome ou índice: shake(0), zoom(1), flash(2), chroma(3), spin(4), burst(5), color(6), glitch(7), wave(8), dolly(9)"),
                 "startMs" to intProp("Início opcional em ms (se omitido usa o playhead atual)"),
                 "endMs" to intProp("Fim opcional em ms (se omitido usa +2500ms)"),
                 "fullTrack" to boolProp("Aplicar no áudio/duração inteira")
+            )
+        ),
+        ToolSpec(
+            name = "batch_add_timeline_effects",
+            description = "Adiciona vários clipes de efeito na timeline em uma única chamada (ótimo para drops e sequências sincronizadas; clipes sobrepostos são distribuídos em linhas separadas).",
+            parametersJsonSchema = objSchema(
+                "clipsSpec" to strProp("JSON array ou lista separada por ';' no formato 'tipo,startMs,endMs;...' ou '[{\"effectType\":\"zoom\",\"startMs\":0,\"endMs\":2500}]'")
+            )
+        ),
+        ToolSpec(
+            name = "move_or_resize_timeline_effect",
+            description = "Move ou redimensiona um clipe de efeito já existente na timeline alterando startMs e/ou endMs.",
+            parametersJsonSchema = objSchema(
+                "index" to intProp("Índice 0-based do clipe na timeline"),
+                "effectType" to strProp("Nome do efeito caso não informe o índice"),
+                "startMs" to intProp("Novo tempo de início em ms"),
+                "endMs" to intProp("Novo tempo de fim em ms")
+            )
+        ),
+        ToolSpec(
+            name = "duplicate_timeline_effect",
+            description = "Duplica um clipe de efeito existente para outra posição na timeline.",
+            parametersJsonSchema = objSchema(
+                "index" to intProp("Índice 0-based do clipe"),
+                "effectType" to strProp("Nome do efeito caso não informe o índice"),
+                "startMs" to intProp("Posição inicial opcional em ms para a cópia")
             )
         ),
         ToolSpec(
@@ -184,7 +213,7 @@ object EditorToolExecutor {
             name = "apply_skill_workflow",
             description = "Executa uma skill completa de edição CapCut (combina visual, cores, partículas, efeitos GPU, formato e clipes na timeline).",
             parametersJsonSchema = objSchema(
-                "skillId" to strProp("beat_drop | lofi_chill | reels_vertical | cyber_neon | minimal_clean | glitch_club")
+                "skillId" to strProp("beat_drop | lofi_chill | reels_vertical | cyber_neon | minimal_clean | glitch_club | beat_sync_sequence | sunset_vaporwave")
             )
         ),
         ToolSpec(
@@ -294,6 +323,51 @@ object EditorToolExecutor {
                         put("startMs", clip.startMs)
                         put("endMs", clip.endMs)
                     }
+                }
+
+                "batch_add_timeline_effects" -> {
+                    val parsed = parseBatchEffectSpecs(args)
+                    if (parsed.isEmpty()) {
+                        val errMsg = "Nenhum efeito válido informado em clipsSpec"
+                        AiToolExecutionRecord(name, errMsg, false) to okJson(errMsg, false)
+                    } else {
+                        val added = bridge.batchAddTimelineEffects(parsed)
+                        val msg = "+ ${added.size} efeitos em múltiplas linhas"
+                        AiToolExecutionRecord(name, msg, true) to JSONObject().apply {
+                            put("ok", true)
+                            put("addedCount", added.size)
+                            put("message", msg)
+                        }
+                    }
+                }
+
+                "move_or_resize_timeline_effect" -> {
+                    val idx = args.optNullableInt("index")
+                    val typeArg = args.optString("effectType").takeIf { it.isNotBlank() }
+                    val startMs = args.optNullableLong("startMs")
+                    val endMs = args.optNullableLong("endMs")
+                    val updated = bridge.moveOrResizeTimelineEffect(idx, typeArg, startMs, endMs)
+                    val ok = updated != null
+                    val msg = if (updated != null) {
+                        "${updated.name()} → ${updated.startMs}ms–${updated.endMs}ms"
+                    } else {
+                        "Clipe de efeito não encontrado"
+                    }
+                    AiToolExecutionRecord(name, msg, ok) to okJson(msg, ok)
+                }
+
+                "duplicate_timeline_effect" -> {
+                    val idx = args.optNullableInt("index")
+                    val typeArg = args.optString("effectType").takeIf { it.isNotBlank() }
+                    val startMs = args.optNullableLong("startMs")
+                    val dup = bridge.duplicateTimelineEffect(idx, typeArg, startMs)
+                    val ok = dup != null
+                    val msg = if (dup != null) {
+                        "Duplicado ${dup.name()} (${dup.startMs}ms–${dup.endMs}ms)"
+                    } else {
+                        "Nenhum clipe encontrado para duplicar"
+                    }
+                    AiToolExecutionRecord(name, msg, ok) to okJson(msg, ok)
                 }
 
                 "remove_timeline_effect" -> {
@@ -473,10 +547,80 @@ object EditorToolExecutor {
                 bridge.applyEffectCombo(2)
                 "Skill aplicada: Glitch Club"
             }
+            "beat_sync_sequence" -> {
+                bridge.batchAddTimelineEffects(
+                    listOf(
+                        Triple(EffectClip.ZOOM, 0L, 3000L),
+                        Triple(EffectClip.SHAKE, 0L, 2500L),
+                        Triple(EffectClip.FLASH, 2500L, 4000L),
+                        Triple(EffectClip.GLITCH, 3500L, 6000L)
+                    )
+                )
+                "Skill aplicada: Sequência multi-linha na batida"
+            }
+            "sunset_vaporwave" -> {
+                bridge.mutateConfig { cfg ->
+                    cfg.style = Config.STYLE_RINGS
+                    cfg.applyPalette(2)
+                    cfg.glowEnabled = true
+                    cfg.glowStrength = 1.0f
+                    cfg.chromaticEnabled = true
+                    cfg.chromaticStrength = 0.55f
+                    cfg.particlesEnabled = true
+                    cfg.particleStyle = Config.PARTICLE_STARS
+                    cfg.grainEnabled = true
+                    cfg.grainAmount = 0.28f
+                }
+                bridge.addTimelineEffect(EffectClip.COLOR, 0L, 4000L, false)
+                bridge.addTimelineEffect(EffectClip.WAVE, 0L, 3500L, false)
+                "Skill aplicada: Sunset Vaporwave"
+            }
             else -> {
                 bridge.applyVisualPreset(0)
                 "Skill aplicada: Estilo padrão NCS"
             }
+        }
+    }
+
+    private fun parseBatchEffectSpecs(args: JSONObject): List<Triple<Int, Long?, Long?>> {
+        val out = mutableListOf<Triple<Int, Long?, Long?>>()
+        val directArr = args.optJSONArray("clipsSpec") ?: args.optJSONArray("clips")
+        if (directArr != null) {
+            parseJsonArraySpecs(directArr, out)
+            return out
+        }
+        val raw = args.optString("clipsSpec")
+            .ifBlank { args.optString("clips") }
+            .trim()
+        if (raw.isBlank()) return out
+        if (raw.startsWith("[")) {
+            try {
+                parseJsonArraySpecs(JSONArray(raw), out)
+                return out
+            } catch (_: Exception) {
+            }
+        }
+        raw.split(";").forEach { entry ->
+            val parts = entry.split(",").map { it.trim() }
+            if (parts.isNotEmpty() && parts[0].isNotBlank()) {
+                val type = resolveEffectType(parts[0])
+                val s = parts.getOrNull(1)?.toDoubleOrNull()?.toLong()
+                val e = parts.getOrNull(2)?.toDoubleOrNull()?.toLong()
+                out.add(Triple(type, s, e))
+            }
+        }
+        return out
+    }
+
+    private fun parseJsonArraySpecs(arr: JSONArray, out: MutableList<Triple<Int, Long?, Long?>>) {
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val typeStr = item.optString("effectType")
+                .ifBlank { item.optString("type") }
+            val type = resolveEffectType(typeStr)
+            val s = item.optNullableLong("startMs")
+            val e = item.optNullableLong("endMs")
+            out.add(Triple(type, s, e))
         }
     }
 
