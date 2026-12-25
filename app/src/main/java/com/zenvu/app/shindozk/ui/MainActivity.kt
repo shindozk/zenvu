@@ -2,12 +2,15 @@ package com.zenvu.app.shindozk.ui
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -15,6 +18,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
@@ -23,6 +29,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.zenvu.app.shindozk.cloud.configureAppCheck
+import com.zenvu.app.shindozk.export.ExportRunState
 import com.zenvu.app.shindozk.ui.components.MovableAiButton
 import com.zenvu.app.shindozk.ui.screens.EditorScreen
 import com.zenvu.app.shindozk.ui.screens.HomeScreen
@@ -80,6 +87,27 @@ class MainActivity : ComponentActivity() {
                 var aiButtonYFraction by remember { mutableFloatStateOf(0.50f) }
                 val backStackEntry by navController.currentBackStackEntryAsState()
                 val isOnHome = backStackEntry?.destination?.hasRoute<HomeRoute>() == true
+                val isOnEditor = backStackEntry?.destination?.hasRoute<EditorRoute>() == true
+                val keepScreenOnActive = state.settings.keepScreenOn && (isOnEditor || exportSnap.state == ExportRunState.RUNNING)
+
+                DisposableEffect(keepScreenOnActive) {
+                    if (keepScreenOnActive) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                    onDispose {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+
+                val systemHaptic = LocalHapticFeedback.current
+                val effectiveHaptic = remember(state.settings.hapticEnabled, systemHaptic) {
+                    if (state.settings.hapticEnabled) systemHaptic
+                    else object : HapticFeedback {
+                        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
+                    }
+                }
 
                 LaunchedEffect(deepLinkExport, deepLinkProjectId) {
                     if (deepLinkExport && deepLinkProjectId.isNotBlank()) {
@@ -102,6 +130,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                CompositionLocalProvider(LocalHapticFeedback provides effectiveHaptic) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     NavHost(
                         navController = navController,
@@ -202,10 +231,20 @@ class MainActivity : ComponentActivity() {
                         composable<SettingsRoute> {
                             SettingsScreen(
                                 settings = state.settings,
+                                projectCount = state.projects.size,
                                 gpuLabel = state.gpuLabel,
                                 aiPrefs = state.aiPrefs,
                                 getCacheSizeBytes = viewModel::getCacheSizeBytes,
                                 onClearCache = viewModel::clearAppCache,
+                                getAiChatsSizeBytes = viewModel::getAiChatsSizeBytes,
+                                getAiChatsSessionCount = viewModel::getAiChatsSessionCount,
+                                onClearAiChats = viewModel::clearAllAiChats,
+                                getProjectsStorageBytes = viewModel::getProjectsStorageBytes,
+                                onResetAiButtonPosition = {
+                                    aiButtonXFraction = 0.95f
+                                    aiButtonYFraction = 0.50f
+                                },
+                                onResetSettings = viewModel::resetSettingsToDefaults,
                                 onUpdateSettings = viewModel::updateSettings,
                                 onSaveAiProviderConfig = viewModel::saveAiProviderConfig,
                                 aiProviderModels = state.aiProviderModels,
@@ -215,8 +254,16 @@ class MainActivity : ComponentActivity() {
                         }
 
                         composable<ProfileRoute> {
+                            val chatCount = remember(state.projects.size, state.aiSessions.size) {
+                                viewModel.getAiChatsSessionCount()
+                            }
+                            val chatBytes = remember(state.projects.size, state.aiSessions.size) {
+                                viewModel.getAiChatsSizeBytes()
+                            }
                             ProfileScreen(
                                 state = state,
+                                aiChatSessionCount = chatCount,
+                                aiChatStorageBytes = chatBytes,
                                 onSignInGoogle = viewModel::signInWithGoogle,
                                 onSignOut = viewModel::signOut,
                                 onSyncAllCloud = viewModel::syncAllProjectsToCloud,
@@ -232,14 +279,16 @@ class MainActivity : ComponentActivity() {
                                     }
                                     viewModel.syncProfileToCloud(name, bio)
                                 },
+                                onUpdateSettings = viewModel::updateSettings,
+                                onOpenSettings = { navController.navigate(SettingsRoute) },
                                 onClearAuthMessages = viewModel::clearAuthMessages,
                                 onBack = { navController.popBackStack() }
                             )
                         }
                     }
 
-                    // Draggable floating AI button across the app screen (hidden only in fullscreen or when AI chat is open)
-                    if (!state.isFullscreen && !state.isAiSheetOpen) {
+                    // Draggable floating AI button across the app screen (respects Settings visibility toggle)
+                    if (state.settings.showFloatingAiButton && !state.isFullscreen && !state.isAiSheetOpen) {
                         MovableAiButton(
                             isThinking = state.isAiThinking,
                             xFraction = aiButtonXFraction,
@@ -256,17 +305,26 @@ class MainActivity : ComponentActivity() {
                         AiAssistantSheet(
                             aiPrefs = state.aiPrefs,
                             providerModels = state.aiProviderModels,
+                            projectName = state.currentProject?.name.orEmpty(),
+                            sessions = state.aiSessions,
+                            activeSessionId = state.activeAiSessionId,
                             messages = state.aiMessages,
+                            draftText = state.aiDraft,
                             isThinking = state.isAiThinking,
                             statusText = state.aiStatusText,
+                            onDraftChange = viewModel::updateAiDraft,
                             onSendMessage = viewModel::sendAiMessage,
                             onCancelAi = viewModel::cancelAiGeneration,
                             onClearChat = viewModel::clearAiChat,
+                            onNewSession = viewModel::startNewAiSession,
+                            onSelectSession = viewModel::selectAiSession,
+                            onDeleteSession = viewModel::deleteAiSession,
                             onSaveProviderConfig = viewModel::saveAiProviderConfig,
                             onFetchProviderModels = viewModel::fetchAiProviderModels,
                             onDismiss = { viewModel.setAiSheetOpen(false) }
                         )
                     }
+                }
                 }
             }
         }

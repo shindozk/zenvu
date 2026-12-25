@@ -196,8 +196,26 @@ data class AiChatMessage(
     val text: String,
     val toolCalls: List<AiToolExecutionRecord> = emptyList(),
     val providerLabel: String = "",
-    val isError: Boolean = false
+    val isError: Boolean = false,
+    val timestamp: Long = System.currentTimeMillis()
 )
+
+data class AiChatSession(
+    val id: String,
+    val title: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val messages: List<AiChatMessage> = emptyList(),
+    val draft: String = ""
+)
+
+data class ProjectAiChatState(
+    val activeSessionId: String = "",
+    val sessions: List<AiChatSession> = emptyList()
+) {
+    val activeSession: AiChatSession?
+        get() = sessions.firstOrNull { it.id == activeSessionId } ?: sessions.firstOrNull()
+}
 
 data class AiSkillTemplate(
     val id: String,

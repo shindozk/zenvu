@@ -15,11 +15,14 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.zenvu.app.shindozk.ai.AiAgentPreferences
 import com.zenvu.app.shindozk.ai.AiAgentService
 import com.zenvu.app.shindozk.ai.AiChatMessage
+import com.zenvu.app.shindozk.ai.AiChatSession
+import com.zenvu.app.shindozk.ai.AiChatStore
 import com.zenvu.app.shindozk.ai.AiProviderKind
 import com.zenvu.app.shindozk.ai.AiProviderSettings
 import com.zenvu.app.shindozk.ai.AiRole
 import com.zenvu.app.shindozk.ai.EditorBridge
 import com.zenvu.app.shindozk.ai.EditorToolExecutor
+import com.zenvu.app.shindozk.ai.ProjectAiChatState
 import com.zenvu.app.shindozk.ai.ProviderModelsUiState
 import com.zenvu.app.shindozk.cloud.AuthRepository
 import com.zenvu.app.shindozk.cloud.AuthUser
@@ -73,7 +76,23 @@ data class ZenvuSettings(
     val language: String = "auto",
     val profileName: String = "Zenvu Creator",
     val profileBio: String = "Real-time GPU visualizers",
-    val profileId: String = ""
+    val profileId: String = "",
+    // New project defaults
+    val defaultAspectRatio: Int = Config.RATIO_9_16,
+    val defaultVisualizerStyle: Int = Config.STYLE_NCS,
+    val defaultPaletteIndex: Int = 0,
+    val defaultExport1080p: Boolean = false,
+    val defaultExportFps: Int = 30,
+    val defaultGlowEnabled: Boolean = true,
+    val defaultParticlesEnabled: Boolean = true,
+    val defaultTimelineZoom: Float = 1.0f,
+    // Experience, AI & safety
+    val showFloatingAiButton: Boolean = true,
+    val hapticEnabled: Boolean = true,
+    val keepScreenOn: Boolean = true,
+    val confirmDeleteProject: Boolean = true,
+    val autoCloudSync: Boolean = false,
+    val autoPlayOnOpen: Boolean = false
 )
 
 data class ZenvuUiState(
@@ -117,10 +136,13 @@ data class ZenvuUiState(
     val isSyncingCloud: Boolean = false,
     val cloudStatusMessage: String? = null,
 
-    // Multi-provider AI Assistant & Skills
+    // Multi-provider AI Assistant & Skills (persisted per project)
     val aiPrefs: AiAgentPreferences = AiAgentPreferences(),
     val aiProviderModels: Map<AiProviderKind, ProviderModelsUiState> = emptyMap(),
+    val aiSessions: List<AiChatSession> = emptyList(),
+    val activeAiSessionId: String = "",
     val aiMessages: List<AiChatMessage> = emptyList(),
+    val aiDraft: String = "",
     val isAiThinking: Boolean = false,
     val aiStatusText: String = "",
     val isAiSheetOpen: Boolean = false
@@ -789,17 +811,177 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setAiSheetOpen(open: Boolean) {
+        if (!open) {
+            persistActiveAiDraft()
+        }
         _uiState.update { it.copy(isAiSheetOpen = open) }
+    }
+
+    fun updateAiDraft(draft: String) {
+        _uiState.update { it.copy(aiDraft = draft) }
+    }
+
+    private fun currentChatFallbackTitle(): String {
+        val effLang = com.zenvu.app.shindozk.ui.theme.StudioLanguage.resolveEffectiveCode(
+            _uiState.value.settings.language
+        )
+        return com.zenvu.app.shindozk.ui.theme.studioStringsFor(effLang).panel.defaultChatTitle
+    }
+
+    private fun persistActiveAiDraft() {
+        val st = _uiState.value
+        val projId = st.currentProject?.id ?: return
+        val sessionId = st.activeAiSessionId
+        if (sessionId.isBlank()) return
+        val existing = st.aiSessions.firstOrNull { it.id == sessionId } ?: return
+        if (existing.draft == st.aiDraft) return
+        val saved = AiChatStore.updateSession(ctx, projId, sessionId) { current ->
+            current?.copy(draft = st.aiDraft)
+        }
+        _uiState.update { cur ->
+            if (cur.currentProject?.id == projId) cur.copy(aiSessions = saved.sessions) else cur
+        }
+    }
+
+    private fun persistAiStateForCurrentProject(
+        activeSessionId: String,
+        sessions: List<AiChatSession>
+    ) {
+        val projId = _uiState.value.currentProject?.id ?: return
+        AiChatStore.save(
+            ctx,
+            projId,
+            ProjectAiChatState(activeSessionId = activeSessionId, sessions = sessions)
+        )
+    }
+
+    fun startNewAiSession() {
+        persistActiveAiDraft()
+        val projId = _uiState.value.currentProject?.id
+        if (projId.isNullOrBlank()) {
+            _uiState.update {
+                it.copy(
+                    activeAiSessionId = "",
+                    aiMessages = emptyList(),
+                    aiDraft = "",
+                    isAiThinking = false,
+                    aiStatusText = ""
+                )
+            }
+            return
+        }
+        aiJob?.cancel()
+        val now = System.currentTimeMillis()
+        val newSession = AiChatSession(
+            id = AiChatStore.newSessionId(),
+            title = currentChatFallbackTitle(),
+            createdAt = now,
+            updatedAt = now,
+            messages = emptyList(),
+            draft = ""
+        )
+        // Reuse an empty active session instead of stacking blank sessions
+        val existingEmpty = _uiState.value.aiSessions.firstOrNull { it.messages.isEmpty() }
+        val target = existingEmpty ?: newSession
+        val nextSessions = if (existingEmpty != null) {
+            listOf(target.copy(updatedAt = now, draft = "")) +
+                _uiState.value.aiSessions.filterNot { it.id == target.id }
+        } else {
+            listOf(target) + _uiState.value.aiSessions
+        }
+        persistAiStateForCurrentProject(target.id, nextSessions)
+        _uiState.update {
+            it.copy(
+                aiSessions = nextSessions,
+                activeAiSessionId = target.id,
+                aiMessages = emptyList(),
+                aiDraft = "",
+                isAiThinking = false,
+                aiStatusText = ""
+            )
+        }
+    }
+
+    fun selectAiSession(sessionId: String) {
+        val st = _uiState.value
+        if (sessionId == st.activeAiSessionId) return
+        val projId = st.currentProject?.id ?: return
+        persistActiveAiDraft()
+        aiJob?.cancel()
+        val reloaded = AiChatStore.load(ctx, projId)
+        val target = reloaded.sessions.firstOrNull { it.id == sessionId } ?: return
+        val updatedState = reloaded.copy(activeSessionId = target.id)
+        AiChatStore.save(ctx, projId, updatedState)
+        _uiState.update {
+            it.copy(
+                aiSessions = updatedState.sessions,
+                activeAiSessionId = target.id,
+                aiMessages = target.messages,
+                aiDraft = target.draft,
+                isAiThinking = false,
+                aiStatusText = ""
+            )
+        }
+    }
+
+    fun deleteAiSession(sessionId: String) {
+        val st = _uiState.value
+        val projId = st.currentProject?.id ?: return
+        if (sessionId == st.activeAiSessionId) {
+            aiJob?.cancel()
+        }
+        val current = AiChatStore.load(ctx, projId)
+        val remaining = current.sessions.filterNot { it.id == sessionId }
+        val nextActive = when {
+            current.activeSessionId != sessionId && remaining.any { it.id == current.activeSessionId } -> current.activeSessionId
+            else -> remaining.firstOrNull()?.id.orEmpty()
+        }
+        val nextState = ProjectAiChatState(activeSessionId = nextActive, sessions = remaining)
+        AiChatStore.save(ctx, projId, nextState)
+        val active = nextState.activeSession
+        _uiState.update {
+            it.copy(
+                aiSessions = nextState.sessions,
+                activeAiSessionId = nextActive,
+                aiMessages = active?.messages.orEmpty(),
+                aiDraft = active?.draft.orEmpty(),
+                isAiThinking = if (sessionId == st.activeAiSessionId) false else it.isAiThinking,
+                aiStatusText = if (sessionId == st.activeAiSessionId) "" else it.aiStatusText
+            )
+        }
     }
 
     fun clearAiChat() {
         aiJob?.cancel()
-        _uiState.update {
-            it.copy(
-                aiMessages = emptyList(),
-                isAiThinking = false,
-                aiStatusText = ""
-            )
+        val st = _uiState.value
+        val projId = st.currentProject?.id
+        val sessionId = st.activeAiSessionId
+        if (!projId.isNullOrBlank() && sessionId.isNotBlank()) {
+            val saved = AiChatStore.updateSession(ctx, projId, sessionId) { existing ->
+                existing?.copy(
+                    messages = emptyList(),
+                    draft = "",
+                    updatedAt = System.currentTimeMillis()
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    aiSessions = saved.sessions,
+                    aiMessages = emptyList(),
+                    aiDraft = "",
+                    isAiThinking = false,
+                    aiStatusText = ""
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    aiMessages = emptyList(),
+                    aiDraft = "",
+                    isAiThinking = false,
+                    aiStatusText = ""
+                )
+            }
         }
     }
 
@@ -817,12 +999,46 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
             createNewProject(presetIndex = null, startDemo = false)
         }
 
+        val targetProjectId = _uiState.value.currentProject?.id ?: return
+        val now = System.currentTimeMillis()
+        val fallbackTitle = currentChatFallbackTitle()
+        val existingSessionId = _uiState.value.activeAiSessionId
+        val targetSessionId = existingSessionId.ifBlank { AiChatStore.newSessionId() }
         val historySnapshot = _uiState.value.aiMessages
         val userMsg = AiChatMessage(
-            id = "u_${System.currentTimeMillis()}",
+            id = "u_$now",
             role = AiRole.USER,
-            text = clean
+            text = clean,
+            timestamp = now
         )
+
+        // Immediately save user message and session metadata so nothing is lost if the app closes
+        val savedAfterUser = AiChatStore.updateSession(ctx, targetProjectId, targetSessionId) { existing ->
+            val base = existing ?: AiChatSession(
+                id = targetSessionId,
+                title = AiChatStore.titleFromPrompt(clean, fallbackTitle),
+                createdAt = now,
+                updatedAt = now,
+                messages = emptyList(),
+                draft = ""
+            )
+            val resolvedTitle = if (base.messages.isEmpty()) {
+                AiChatStore.titleFromPrompt(clean, fallbackTitle)
+            } else {
+                base.title.ifBlank { AiChatStore.titleFromPrompt(clean, fallbackTitle) }
+            }
+            base.copy(
+                title = resolvedTitle,
+                updatedAt = now,
+                messages = base.messages + userMsg,
+                draft = ""
+            )
+        }.let { state ->
+            val pinned = state.copy(activeSessionId = targetSessionId)
+            AiChatStore.save(ctx, targetProjectId, pinned)
+            pinned
+        }
+
         val activeKind = _uiState.value.aiPrefs.activeProvider
         val effectiveLang = com.zenvu.app.shindozk.ui.theme.StudioLanguage.resolveEffectiveCode(
             _uiState.value.settings.language
@@ -831,7 +1047,11 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
 
         _uiState.update {
             it.copy(
-                aiMessages = it.aiMessages + userMsg,
+                aiSessions = savedAfterUser.sessions,
+                activeAiSessionId = targetSessionId,
+                aiMessages = savedAfterUser.sessions.firstOrNull { s -> s.id == targetSessionId }?.messages
+                    ?: (it.aiMessages + userMsg),
+                aiDraft = "",
                 isAiThinking = true,
                 aiStatusText = strings.statusConnecting(activeKind.displayName)
             )
@@ -847,41 +1067,87 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
                     langCode = effectiveLang,
                     onToolExecuted = { record ->
                         _uiState.update { cur ->
-                            cur.copy(aiStatusText = strings.statusExecuting(record.summary))
+                            if (cur.currentProject?.id == targetProjectId && cur.activeAiSessionId == targetSessionId) {
+                                cur.copy(aiStatusText = strings.statusExecuting(record.summary))
+                            } else cur
                         }
                     }
                 )
+                val replyTime = System.currentTimeMillis()
                 val assistantMsg = AiChatMessage(
-                    id = "a_${System.currentTimeMillis()}",
+                    id = "a_$replyTime",
                     role = AiRole.ASSISTANT,
                     text = result.replyText,
                     toolCalls = result.executedTools,
-                    providerLabel = result.providerLabel
+                    providerLabel = result.providerLabel,
+                    timestamp = replyTime
                 )
-                _uiState.update {
-                    it.copy(
-                        aiMessages = it.aiMessages + assistantMsg,
-                        isAiThinking = false,
-                        aiStatusText = ""
+                val savedAfterReply = AiChatStore.updateSession(ctx, targetProjectId, targetSessionId) { existing ->
+                    val base = existing ?: AiChatSession(
+                        id = targetSessionId,
+                        title = AiChatStore.titleFromPrompt(clean, fallbackTitle),
+                        createdAt = now,
+                        updatedAt = replyTime
                     )
+                    base.copy(
+                        updatedAt = replyTime,
+                        messages = base.messages + assistantMsg
+                    )
+                }
+                _uiState.update { cur ->
+                    if (cur.currentProject?.id != targetProjectId) {
+                        cur
+                    } else if (cur.activeAiSessionId == targetSessionId) {
+                        cur.copy(
+                            aiSessions = savedAfterReply.sessions,
+                            aiMessages = savedAfterReply.sessions.firstOrNull { s -> s.id == targetSessionId }?.messages
+                                ?: (cur.aiMessages + assistantMsg),
+                            isAiThinking = false,
+                            aiStatusText = ""
+                        )
+                    } else {
+                        cur.copy(aiSessions = savedAfterReply.sessions)
+                    }
                 }
                 soundFx.play(SoundFx.SUCCESS)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                val errTime = System.currentTimeMillis()
                 val errMsg = AiChatMessage(
-                    id = "e_${System.currentTimeMillis()}",
+                    id = "e_$errTime",
                     role = AiRole.ASSISTANT,
                     text = e.localizedMessage ?: strings.errorFallbackAi,
                     isError = true,
-                    providerLabel = activeKind.displayName
+                    providerLabel = activeKind.displayName,
+                    timestamp = errTime
                 )
-                _uiState.update {
-                    it.copy(
-                        aiMessages = it.aiMessages + errMsg,
-                        isAiThinking = false,
-                        aiStatusText = ""
+                val savedAfterErr = AiChatStore.updateSession(ctx, targetProjectId, targetSessionId) { existing ->
+                    val base = existing ?: AiChatSession(
+                        id = targetSessionId,
+                        title = AiChatStore.titleFromPrompt(clean, fallbackTitle),
+                        createdAt = now,
+                        updatedAt = errTime
                     )
+                    base.copy(
+                        updatedAt = errTime,
+                        messages = base.messages + errMsg
+                    )
+                }
+                _uiState.update { cur ->
+                    if (cur.currentProject?.id != targetProjectId) {
+                        cur
+                    } else if (cur.activeAiSessionId == targetSessionId) {
+                        cur.copy(
+                            aiSessions = savedAfterErr.sessions,
+                            aiMessages = savedAfterErr.sessions.firstOrNull { s -> s.id == targetSessionId }?.messages
+                                ?: (cur.aiMessages + errMsg),
+                            isAiThinking = false,
+                            aiStatusText = ""
+                        )
+                    } else {
+                        cur.copy(aiSessions = savedAfterErr.sessions)
+                    }
                 }
             }
         }
@@ -909,7 +1175,24 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
             language = normalizedLang,
             profileName = p.getString("profileName", defaultCreator) ?: defaultCreator,
             profileBio = p.getString("profileBio", defaultBio) ?: defaultBio,
-            profileId = pid
+            profileId = pid,
+            defaultAspectRatio = p.getInt("default_aspect_ratio", Config.RATIO_9_16)
+                .coerceIn(0, Config.RATIO_NAMES.lastIndex),
+            defaultVisualizerStyle = p.getInt("default_style", Config.STYLE_NCS)
+                .coerceIn(0, Config.STYLE_NAMES.lastIndex),
+            defaultPaletteIndex = p.getInt("default_palette", 0)
+                .coerceIn(0, Config.PALETTE_NAMES.lastIndex),
+            defaultExport1080p = p.getBoolean("default_export_1080p", false),
+            defaultExportFps = if (p.getInt("default_export_fps", 30) == 60) 60 else 30,
+            defaultGlowEnabled = p.getBoolean("default_glow", true),
+            defaultParticlesEnabled = p.getBoolean("default_particles", true),
+            defaultTimelineZoom = p.getFloat("default_timeline_zoom", 1.0f).coerceIn(0.6f, 3.0f),
+            showFloatingAiButton = p.getBoolean("show_floating_ai", true),
+            hapticEnabled = p.getBoolean("haptic_enabled", true),
+            keepScreenOn = p.getBoolean("keep_screen_on", true),
+            confirmDeleteProject = p.getBoolean("confirm_delete", true),
+            autoCloudSync = p.getBoolean("auto_cloud_sync", false),
+            autoPlayOnOpen = p.getBoolean("auto_play_open", false)
         )
     }
 
@@ -969,13 +1252,20 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
 
     fun createNewProject(presetIndex: Int? = null, startDemo: Boolean = false): ProjectStore.Project {
         soundFx.play(SoundFx.OPEN)
-        val proj = ProjectStore.create(ctx, projectList)
-        val seed = ColorUtils.resolveDynamicSeed(ctx, _uiState.value.settings.accentIndex)
+        val stSettings = _uiState.value.settings
+        val proj = ProjectStore.create(ctx, projectList, stSettings.defaultAspectRatio)
+        val seed = ColorUtils.resolveDynamicSeed(ctx, stSettings.accentIndex)
         val cfg = Config()
+        cfg.aspectRatio = stSettings.defaultAspectRatio
+        cfg.export1080p = stSettings.defaultExport1080p
+        cfg.exportFps = stSettings.defaultExportFps
         if (presetIndex != null) {
             cfg.applyPreset(presetIndex, seed)
         } else {
-            cfg.applyPalette(0, seed)
+            cfg.style = stSettings.defaultVisualizerStyle.coerceIn(0, Config.STYLE_NAMES.lastIndex)
+            cfg.applyPalette(stSettings.defaultPaletteIndex.coerceIn(0, Config.PALETTE_NAMES.lastIndex), seed)
+            cfg.glowEnabled = stSettings.defaultGlowEnabled
+            cfg.particlesEnabled = stSettings.defaultParticlesEnabled
         }
         // Clean CapCut default: new blank project starts with NO example text/effects clutter
         if (presetIndex == null && !startDemo) {
@@ -1021,6 +1311,9 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         centerBitmapPath = cfg.centerImagePath
 
         val clips = EffectClip.parse(cfg.effectClips)
+        val savedChat = AiChatStore.load(ctx, proj.id)
+        val activeSession = savedChat.activeSession
+        aiJob?.cancel()
 
         _uiState.update {
             it.copy(
@@ -1047,7 +1340,12 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
                 canRedo = false,
                 customBgBitmap = bgBmp,
                 customCoverBitmap = centerBmp,
-                aiMessages = emptyList(),
+                previewSnapshot = null,
+                timelineZoom = it.settings.defaultTimelineZoom.coerceIn(0.6f, 5.0f),
+                aiSessions = savedChat.sessions,
+                activeAiSessionId = savedChat.activeSessionId,
+                aiMessages = activeSession?.messages.orEmpty(),
+                aiDraft = activeSession?.draft.orEmpty(),
                 isAiThinking = false,
                 aiStatusText = ""
             )
@@ -1058,13 +1356,24 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         if (startDemoAfter) {
             startDemoTrack(autoPlay = true)
         } else if (proj.trackUri.isNotBlank()) {
-            loadAudioUri(Uri.parse(proj.trackUri), autoPlay = false, preserveTitles = true)
+            loadAudioUri(
+                Uri.parse(proj.trackUri),
+                autoPlay = _uiState.value.settings.autoPlayOnOpen,
+                preserveTitles = true
+            )
         }
     }
 
     fun closeCurrentProjectAndSave() {
-        if (_uiState.value.currentProject == null) return
+        val st = _uiState.value
+        val closingProj = st.currentProject ?: return
+        val closingCfg = st.config.copy()
         saveCurrentProject(captureThumbnail = true)
+        if (st.settings.autoCloudSync && st.authUser != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                cloudSyncRepository.syncProject(closingProj, closingCfg)
+            }
+        }
         stopPlaybackOnly()
         audioEngine.clear()
         _uiState.update {
@@ -1094,6 +1403,7 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         proj.trackUri = audioEngine.sourceUri?.toString() ?: ""
         ProjectStore.touch(projectList, proj)
         ProjectStore.save(ctx, projectList)
+        persistActiveAiDraft()
         _uiState.update { it.copy(projects = projectList.toList()) }
 
         if (captureThumbnail) {
@@ -1147,6 +1457,7 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
 
         val thumb = ProjectStore.loadThumb(ctx, proj)
         if (thumb != null) ProjectStore.saveThumb(ctx, copyProj, thumb)
+        AiChatStore.copy(ctx, proj.id, copyProj.id)
 
         ProjectStore.sort(projectList)
         ProjectStore.save(ctx, projectList)
@@ -1672,6 +1983,43 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
 
     fun getCacheSizeBytes(): Long = folderSize(ctx.cacheDir)
 
+    fun getAiChatsSizeBytes(): Long = AiChatStore.totalSizeBytes(ctx)
+
+    fun getAiChatsSessionCount(): Int = AiChatStore.totalSessionCount(ctx)
+
+    fun getProjectsStorageBytes(): Long {
+        var total = 0L
+        try {
+            val prefsDir = File(ctx.applicationInfo.dataDir, "shared_prefs")
+            prefsDir.listFiles()?.forEach { f ->
+                if (f.name.startsWith("zenvu_proj_") || f.name == "zenvu_projects.xml") {
+                    total += f.length()
+                }
+            }
+            ctx.filesDir.listFiles()?.forEach { f ->
+                if (f.name.startsWith("thumb_") || f.name.startsWith("zenvu_media")) {
+                    total += folderSize(f)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return total
+    }
+
+    fun clearAllAiChats(): Long {
+        val freed = AiChatStore.clearAll(ctx)
+        _uiState.update {
+            it.copy(
+                aiSessions = emptyList(),
+                activeAiSessionId = "",
+                aiMessages = emptyList(),
+                aiDraft = ""
+            )
+        }
+        soundFx.play(SoundFx.DELETE)
+        return freed
+    }
+
     fun clearAppCache(): Long {
         val before = folderSize(ctx.cacheDir)
         try {
@@ -2000,10 +2348,37 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         p.putString("profileName", next.profileName)
         p.putString("profileBio", next.profileBio)
         p.putString("profileId", next.profileId)
+        p.putInt("default_aspect_ratio", next.defaultAspectRatio)
+        p.putInt("default_style", next.defaultVisualizerStyle)
+        p.putInt("default_palette", next.defaultPaletteIndex)
+        p.putBoolean("default_export_1080p", next.defaultExport1080p)
+        p.putInt("default_export_fps", next.defaultExportFps)
+        p.putBoolean("default_glow", next.defaultGlowEnabled)
+        p.putBoolean("default_particles", next.defaultParticlesEnabled)
+        p.putFloat("default_timeline_zoom", next.defaultTimelineZoom)
+        p.putBoolean("show_floating_ai", next.showFloatingAiButton)
+        p.putBoolean("haptic_enabled", next.hapticEnabled)
+        p.putBoolean("keep_screen_on", next.keepScreenOn)
+        p.putBoolean("confirm_delete", next.confirmDeleteProject)
+        p.putBoolean("auto_cloud_sync", next.autoCloudSync)
+        p.putBoolean("auto_play_open", next.autoPlayOnOpen)
         p.apply()
 
         _uiState.update { it.copy(settings = next) }
         syncGlViewState()
+    }
+
+    fun resetSettingsToDefaults() {
+        val cur = _uiState.value.settings
+        updateSettings {
+            ZenvuSettings(
+                profileName = cur.profileName,
+                profileBio = cur.profileBio,
+                profileId = cur.profileId,
+                language = cur.language
+            )
+        }
+        soundFx.play(SoundFx.CHIP)
     }
 
     override fun onCleared() {

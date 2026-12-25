@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,21 +25,28 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -61,11 +68,24 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.zenvu.app.shindozk.data.EffectClip
+import com.zenvu.app.shindozk.ui.theme.LocalStudioPalette
 import com.zenvu.app.shindozk.ui.theme.LocalStudioStrings
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+
+private object FxSheetColors {
+    val Base: Color @Composable get() = LocalStudioPalette.current.panelSurface
+    val Card: Color @Composable get() = LocalStudioPalette.current.panelElevated
+    val SearchFill: Color @Composable get() = LocalStudioPalette.current.panelHighest.copy(alpha = 0.72f)
+    val Accent: Color @Composable get() = MaterialTheme.colorScheme.primary
+    val OnAccent: Color @Composable get() = MaterialTheme.colorScheme.onPrimary
+    val Divider: Color @Composable get() = LocalStudioPalette.current.hairline
+    val TextPrimary: Color @Composable get() = MaterialTheme.colorScheme.onSurface
+    val TextSecondary: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,33 +111,36 @@ fun EffectLibrarySheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface
+        containerColor = FxSheetColors.Base,
+        contentColor = FxSheetColors.TextPrimary,
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 4.dp)
+                    .width(34.dp)
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(FxSheetColors.TextSecondary.copy(alpha = 0.35f))
+            )
+        }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f),
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        )
-                    )
-                )
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 12.dp, top = 2.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = s.effectsLibraryTitle(effectIndices.size),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = FxSheetColors.TextPrimary
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -125,57 +148,119 @@ fun EffectLibrarySheet(
                 ) {
                     Text(
                         text = if (applyFullTrack) s.fullTrackLabel else s.cursorSpanLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FxSheetColors.TextSecondary
                     )
                     Switch(
                         checked = applyFullTrack,
                         onCheckedChange = { applyFullTrack = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = FxSheetColors.OnAccent,
+                            checkedTrackColor = FxSheetColors.Accent
+                        ),
                         modifier = Modifier.testTag("effect_full_track_switch")
                     )
                 }
             }
 
-            OutlinedTextField(
-                value = search,
-                onValueChange = { search = it },
-                singleLine = true,
-                placeholder = { Text(s.searchEffectPlaceholder) },
-                leadingIcon = {
-                    Icon(
-                        Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("effect_search_field")
-            )
-
+            // CapCraft Search Bar Pill + Checkmark
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                EffectClip.CATEGORIES.forEachIndexed { idx, label ->
-                    FilterChip(
-                        selected = selectedCategory == idx,
-                        onClick = { selectedCategory = idx },
-                        label = { Text(label) }
-                    )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(FxSheetColors.SearchFill)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.Search, null, tint = FxSheetColors.TextSecondary, modifier = Modifier.size(18.dp))
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (search.isEmpty()) {
+                            Text(s.panel.searchEffectsPlaceholder, style = MaterialTheme.typography.bodyMedium, color = FxSheetColors.TextSecondary)
+                        }
+                        BasicTextField(
+                            value = search,
+                            onValueChange = { search = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = FxSheetColors.TextPrimary),
+                            cursorBrush = SolidColor(FxSheetColors.Accent),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("effect_search_field")
+                        )
+                    }
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Check, s.done, tint = FxSheetColors.TextPrimary, modifier = Modifier.size(22.dp))
                 }
             }
 
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
+            // Underline Category Tabs
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 200.dp, max = 380.dp),
-                contentPadding = PaddingValues(bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Rounded.BookmarkBorder,
+                    contentDescription = null,
+                    tint = FxSheetColors.TextSecondary,
+                    modifier = Modifier.padding(horizontal = 12.dp).size(18.dp)
+                )
+                Box(modifier = Modifier.width(1.dp).height(16.dp).background(FxSheetColors.Divider))
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    s.panel.fxCategories.forEachIndexed { idx, label ->
+                        val selected = selectedCategory == idx
+                        Column(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable { selectedCategory = idx }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) FxSheetColors.TextPrimary else FxSheetColors.TextSecondary,
+                                maxLines = 1
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(20.dp)
+                                    .height(2.dp)
+                                    .clip(CircleShape)
+                                    .background(if (selected) FxSheetColors.Accent else Color.Transparent)
+                            )
+                        }
+                    }
+                }
+            }
+            Box(modifier = Modifier.fillMaxWidth().height(0.6.dp).background(FxSheetColors.Divider))
+
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(4),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 210.dp, max = 380.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(effectIndices, key = { it }) { effectType ->
@@ -223,21 +308,18 @@ private fun EffectGridCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(6.dp)
             .testTag("effect_card_$effectType"),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                .background(FxSheetColors.Card)
+                .border(0.7.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center
         ) {
             if (snapshot != null && !snapshot.isRecycled) {
@@ -258,19 +340,15 @@ private fun EffectGridCard(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        listOf(Color.Transparent, accent.copy(alpha = 0.25f))
-                    )
-                )
+                drawRect(Brush.verticalGradient(listOf(Color.Transparent, accent.copy(alpha = 0.30f))))
                 when (effectType) {
                     EffectClip.FLASH -> {
                         val alpha = (0.35f * (0.5f + 0.5f * sin(phase * 6.28f)))
                         drawRect(Color.White.copy(alpha = alpha))
                     }
                     EffectClip.CHROMA -> {
-                        drawCircle(Color.Cyan.copy(alpha = 0.45f), w * 0.22f, Offset(w * 0.46f, h * 0.5f))
-                        drawCircle(Color.Magenta.copy(alpha = 0.45f), w * 0.22f, Offset(w * 0.54f, h * 0.5f))
+                        drawCircle(Color.Cyan.copy(alpha = 0.45f), w * 0.22f, Offset(w * 0.45f, h * 0.5f))
+                        drawCircle(Color.Magenta.copy(alpha = 0.45f), w * 0.22f, Offset(w * 0.55f, h * 0.5f))
                     }
                     EffectClip.BURST -> {
                         for (i in 0 until 8) {
@@ -281,22 +359,21 @@ private fun EffectGridCard(
                     }
                     EffectClip.GLITCH -> {
                         val yBand = h * ((phase * 1.4f) % 1f)
-                        drawRect(accent.copy(alpha = 0.55f), Offset(0f, yBand), androidx.compose.ui.geometry.Size(w, 6f))
+                        drawRect(accent.copy(alpha = 0.55f), Offset(0f, yBand), androidx.compose.ui.geometry.Size(w, 5f))
                     }
                     EffectClip.WAVE -> {
                         drawCircle(accent.copy(alpha = 0.65f), w * 0.38f * phase, Offset(w * 0.5f, h * 0.5f))
                     }
                     else -> {
-                        drawCircle(accent.copy(alpha = 0.65f), 5f, Offset(w * 0.5f, h * 0.5f))
+                        drawCircle(accent.copy(alpha = 0.7f), 4.5f, Offset(w * 0.5f, h * 0.5f))
                     }
                 }
             }
         }
         Text(
             text = EffectClip.NAMES[effectType],
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 10.5.sp,
+            color = FxSheetColors.TextSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

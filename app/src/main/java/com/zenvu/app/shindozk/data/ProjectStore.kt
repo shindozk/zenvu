@@ -112,6 +112,7 @@ object ProjectStore {
         ctx.getSharedPreferences(cfgPrefs(p), Context.MODE_PRIVATE).edit().clear().apply()
         val f = thumbFile(ctx, p)
         if (f.exists()) f.delete()
+        com.zenvu.app.shindozk.ai.AiChatStore.delete(ctx, p.id)
     }
 
     fun touch(list: MutableList<Project>, p: Project) {

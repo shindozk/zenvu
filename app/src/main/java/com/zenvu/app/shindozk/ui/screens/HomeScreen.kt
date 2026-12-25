@@ -30,14 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
-import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.CloudDone
-import androidx.compose.material.icons.outlined.CloudQueue
-import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.MovieCreation
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudUpload
@@ -71,7 +64,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -106,6 +98,7 @@ fun HomeScreen(
     val s = LocalStudioStrings.current
     var renameTarget by remember { mutableStateOf<ProjectStore.Project?>(null) }
     var renameDraft by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<ProjectStore.Project?>(null) }
 
     val displayName = state.authUser?.displayName?.takeIf { it.isNotBlank() } ?: state.settings.profileName
     val initials = remember(displayName) {
@@ -363,79 +356,6 @@ fun HomeScreen(
                     }
                 }
 
-                // CapCut-inspired Clean 3-Column Studio Tool Grid
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f),
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .border(1.dp, studio.hairline, RoundedCornerShape(24.dp))
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly
-                            ) {
-                                HomeToolGridItem(
-                                    icon = Icons.Outlined.AddCircleOutline,
-                                    label = s.toolCleanTimeline,
-                                    onClick = { onCreateNew(false, false) },
-                                    testTag = "tool_clean_timeline",
-                                    modifier = Modifier.weight(1f)
-                                )
-                                HomeToolGridItem(
-                                    icon = Icons.Outlined.GraphicEq,
-                                    label = s.toolBeatDemo,
-                                    onClick = { onCreateNew(true, false) },
-                                    testTag = "beat_demo_button",
-                                    modifier = Modifier.weight(1f)
-                                )
-                                HomeToolGridItem(
-                                    icon = Icons.Outlined.AutoAwesome,
-                                    label = s.toolAiCopilot,
-                                    onClick = { onCreateNew(false, true) },
-                                    testTag = "tool_ai_copilot",
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly
-                            ) {
-                                HomeToolGridItem(
-                                    icon = if (state.authUser != null) Icons.Outlined.CloudDone else Icons.Outlined.CloudQueue,
-                                    label = if (state.authUser != null) s.toolCloudActive else s.toolCloudSync,
-                                    onClick = onOpenProfile,
-                                    testTag = "tool_cloud_sync",
-                                    modifier = Modifier.weight(1f)
-                                )
-                                HomeToolGridItem(
-                                    icon = Icons.Outlined.Person,
-                                    label = s.toolMyAccount,
-                                    onClick = onOpenProfile,
-                                    testTag = "tool_profile",
-                                    modifier = Modifier.weight(1f)
-                                )
-                                HomeToolGridItem(
-                                    icon = Icons.Outlined.Settings,
-                                    label = s.toolSettings,
-                                    onClick = onOpenSettings,
-                                    testTag = "tool_settings",
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-                }
-
                 // Projects Header
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(
@@ -497,7 +417,13 @@ fun HomeScreen(
                                     renameDraft = proj.name
                                 },
                                 onDuplicate = { onDuplicateProject(proj) },
-                                onDelete = { onDeleteProject(proj) }
+                                onDelete = {
+                                    if (state.settings.confirmDeleteProject) {
+                                        deleteTarget = proj
+                                    } else {
+                                        onDeleteProject(proj)
+                                    }
+                                }
                             )
                         }
                     }
@@ -540,39 +466,27 @@ fun HomeScreen(
             }
         )
     }
-}
-
-@Composable
-private fun HomeToolGridItem(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    testTag: String,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 10.dp)
-            .testTag(testTag),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(24.dp)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(s.home.deleteProjectTitle) },
+            text = { Text(s.home.deleteProjectMessage(target.name)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteProject(target)
+                        deleteTarget = null
+                    },
+                    modifier = Modifier.testTag("confirm_delete_project_button")
+                ) {
+                    Text(s.delete)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text(s.cancel)
+                }
+            }
         )
     }
 }

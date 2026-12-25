@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,7 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Image
@@ -86,11 +84,93 @@ private enum class TimelineDragTarget {
     EFFECT_RIGHT
 }
 
+private data class TimelineColors(
+    val bed: Color,
+    val rulerBg: Color,
+    val trackEmpty: Color,
+    val trackEmptyBorder: Color,
+    val divider: Color,
+    val rulerTick: Color,
+    val rulerMinor: Color,
+    val rulerText: Color,
+    val playhead: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val accentContainer: Color,
+    val onAccentContainer: Color,
+    val audioBg: Color,
+    val audioWave: Color,
+    val audioText: Color,
+    val textBg: Color,
+    val textBorder: Color,
+    val textContent: Color,
+    val mediaStart: Color,
+    val mediaMid: Color,
+    val mediaEnd: Color,
+    val mediaFrameLine: Color,
+    val mediaText: Color,
+    val bgTrack: Color,
+    val bgTrackText: Color,
+    val logoTrack: Color,
+    val logoTrackText: Color,
+    val fxIconTint: Color,
+    val gutterChip: Color,
+    val mutedIcon: Color,
+    val handle: Color,
+    val clipText: Color,
+    val isDark: Boolean
+)
+
+@Composable
+private fun rememberTimelineColors(): TimelineColors {
+    val cs = MaterialTheme.colorScheme
+    val sp = LocalStudioPalette.current
+    return remember(cs, sp) {
+        TimelineColors(
+            bed = sp.timelineBg,
+            rulerBg = sp.panelSurface.copy(alpha = 0.72f),
+            trackEmpty = sp.panelElevated.copy(alpha = 0.5f),
+            trackEmptyBorder = sp.hairlineStrong,
+            divider = sp.hairline,
+            rulerTick = cs.onSurfaceVariant.copy(alpha = 0.55f),
+            rulerMinor = cs.onSurfaceVariant.copy(alpha = 0.24f),
+            rulerText = cs.onSurfaceVariant,
+            playhead = cs.primary,
+            accent = cs.primary,
+            onAccent = cs.onPrimary,
+            accentContainer = cs.primaryContainer,
+            onAccentContainer = cs.onPrimaryContainer,
+            audioBg = sp.laneAudio.copy(alpha = if (sp.isDark) 0.22f else 0.16f),
+            audioWave = sp.laneAudio,
+            audioText = if (sp.isDark) cs.onPrimaryContainer else cs.onSurface,
+            textBg = sp.laneText.copy(alpha = if (sp.isDark) 0.26f else 0.18f),
+            textBorder = sp.laneText,
+            textContent = if (sp.isDark) cs.onSecondaryContainer else cs.onSurface,
+            mediaStart = sp.laneMediaStart,
+            mediaMid = cs.secondaryContainer,
+            mediaEnd = sp.laneMediaEnd,
+            mediaFrameLine = cs.onPrimaryContainer.copy(alpha = 0.18f),
+            mediaText = cs.onPrimaryContainer,
+            bgTrack = cs.tertiaryContainer,
+            bgTrackText = cs.onTertiaryContainer,
+            logoTrack = cs.secondaryContainer,
+            logoTrackText = cs.onSecondaryContainer,
+            fxIconTint = sp.laneFx,
+            gutterChip = sp.panelElevated,
+            mutedIcon = cs.onSurfaceVariant,
+            handle = if (sp.isDark) Color.White else cs.primary,
+            clipText = if (sp.isDark) Color.White else cs.onSurface,
+            isDark = sp.isDark
+        )
+    }
+}
+
 /**
- * Linha do tempo estilo CapCut com múltiplas faixas sem sobreposição:
- * - Régua temporal fixa no topo + área de faixas com rolagem vertical sincronizada
- * - Cada conteúdo (Visualizer, Áudio, Texto, Mídia de Fundo, Marca d'água) tem sua própria linha
- * - Efeitos sobrepostos no tempo são alocados automaticamente em sublinhas FX 1, FX 2, FX 3...
+ * CapCut-authentic multi-lane timeline:
+ * - Sharp flat obsidian ruler with white playhead marker & continuous scrub line
+ * - Distinct horizontal lanes for Visualizer (filmstrip), Audio (cyan waveform), Text (amber),
+ *   auto-packed non-overlapping FX lanes (FX 1, FX 2, FX 3...), plus optional Media & Brand tracks
+ * - Pinch zoom, horizontal pan, magnetic snap, clip drag/trim handles, and per-clip tap/settings
  */
 @Composable
 fun CapCutTimeline(
@@ -114,17 +194,13 @@ fun CapCutTimeline(
     onSelectEffect: (Int) -> Unit,
     onEffectClipsChange: (List<EffectClip>, Boolean) -> Unit,
     onZoomChange: (Float) -> Unit,
-    onAddEffectClick: () -> Unit,
     onTrackTap: (Int) -> Unit,
+    onOpenEffectSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
     hasBgMedia: Boolean = false,
     hasLogoWatermark: Boolean = false
 ) {
-    val studio = LocalStudioPalette.current
     val s = LocalStudioStrings.current
-    val laneAudio = studio.laneAudio
-    val laneText = studio.laneText
-    val laneFx = studio.laneFx
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val vScrollState = rememberScrollState()
@@ -155,7 +231,7 @@ fun CapCutTimeline(
 
     LaunchedEffect(fxLaneCount) {
         if (fxLaneCount > 1) {
-            val targetScroll = (vScrollState.maxValue * 0.85f).toInt()
+            val targetScroll = (vScrollState.maxValue * 0.8f).toInt()
             if (targetScroll > vScrollState.value) {
                 vScrollState.animateScrollTo(targetScroll)
             }
@@ -166,26 +242,26 @@ fun CapCutTimeline(
     val handleHitPx = with(density) { 24.dp.toPx() }
 
     val rulerHeightDp = 24f
-    val rowGapDp = 6f
+    val rowGapDp = 5f
 
     val mediaTopDp = 6f
-    val mediaHeightDp = 30f
+    val mediaHeightDp = 36f
 
     val audioTopDp = mediaTopDp + mediaHeightDp + rowGapDp
-    val audioHeightDp = 30f
+    val audioHeightDp = 28f
 
     val textTopDp = audioTopDp + audioHeightDp + rowGapDp
-    val textHeightDp = 28f
+    val textHeightDp = 24f
 
     val fxStartTopDp = textTopDp + textHeightDp + rowGapDp
-    val fxHeightDp = 28f
+    val fxHeightDp = 24f
     val fxStrideDp = fxHeightDp + rowGapDp
 
     var nextTopDp = fxStartTopDp + fxLaneCount * fxStrideDp
-    val bgTopDp = if (hasBgMedia) nextTopDp.also { nextTopDp += 26f + rowGapDp } else -1f
-    val bgHeightDp = 26f
-    val logoTopDp = if (hasLogoWatermark) nextTopDp.also { nextTopDp += 26f + rowGapDp } else -1f
-    val logoHeightDp = 26f
+    val bgTopDp = if (hasBgMedia) nextTopDp.also { nextTopDp += 22f + rowGapDp } else -1f
+    val bgHeightDp = 22f
+    val logoTopDp = if (hasLogoWatermark) nextTopDp.also { nextTopDp += 22f + rowGapDp } else -1f
+    val logoHeightDp = 22f
 
     val totalTracksHeightDp = nextTopDp + 10f
 
@@ -203,59 +279,40 @@ fun CapCutTimeline(
     val logoTopPx = if (hasLogoWatermark) with(density) { logoTopDp.dp.toPx() } else -1f
     val logoHeightPx = with(density) { logoHeightDp.dp.toPx() }
 
-    val clampedHeightDp = heightDp.coerceAtLeast(180f)
-    val slotBgEmpty = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)
-    val slotBorderEmpty = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
-    val slotTextMuted = MaterialTheme.colorScheme.onSurfaceVariant
-    val rulerTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-    val rulerMinorTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)
-    val rulerTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val playheadColor = MaterialTheme.colorScheme.onSurface
-    val mediaStartColor = studio.laneMediaStart
-    val mediaEndColor = studio.laneMediaEnd
-    val mediaContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-    val audioContent = studio.laneAudioContent
-    val textContent = studio.laneTextContent
-    val bgTrackColor = MaterialTheme.colorScheme.secondaryContainer
-    val bgTrackContent = MaterialTheme.colorScheme.onSecondaryContainer
-    val logoTrackColor = MaterialTheme.colorScheme.tertiaryContainer
-    val logoTrackContent = MaterialTheme.colorScheme.onTertiaryContainer
-    val primaryContainerColor = MaterialTheme.colorScheme.primaryContainer
-    val onPrimaryContainerColor = MaterialTheme.colorScheme.onPrimaryContainer
-
+    val clampedHeightDp = heightDp.coerceAtLeast(168f)
     val dashStroke = remember(density) {
         Stroke(
-            width = with(density) { 1.1.dp.toPx() },
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+            width = with(density) { 1.dp.toPx() },
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
         )
     }
 
+    val tc = rememberTimelineColors()
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color.Transparent)
+            .background(tc.bed)
     ) {
-        // Subtle vertical drag handle to expand/shrink timeline deck
+        // Slim resize grabber
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(14.dp)
+                .height(10.dp)
                 .pointerInput(clampedHeightDp) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
                         val deltaDp = dragAmount.y / density.density
-                        onHeightChange((clampedHeightDp - deltaDp).coerceIn(180f, 320f))
+                        onHeightChange((clampedHeightDp - deltaDp).coerceIn(168f, 300f))
                     }
                 },
             contentAlignment = Alignment.Center
         ) {
             Box(
                 modifier = Modifier
-                    .width(36.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.outlineVariant)
+                    .width(34.dp)
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(tc.rulerTick.copy(alpha = 0.4f))
             )
         }
 
@@ -263,26 +320,27 @@ fun CapCutTimeline(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(clampedHeightDp.dp)
-                .padding(horizontal = 8.dp)
         ) {
-            // 1) Pinned Time Ruler Row (stays visible while scrolling track lanes vertically)
+            // 1) Pinned CapCut Ruler Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(rulerHeightDp.dp)
+                    .background(tc.rulerBg)
+                    .padding(horizontal = 4.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .width(48.dp)
+                        .width(46.dp)
                         .fillMaxHeight(),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = formatMmSs(positionMs),
                         fontFamily = JetBrainsMonoFont,
-                        fontSize = 8.sp,
+                        fontSize = 8.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = tc.accent,
                         maxLines = 1
                     )
                 }
@@ -331,8 +389,8 @@ fun CapCutTimeline(
                         val mtx = msToX(mt)
                         if (mtx in -8f..(w + 8f) && mt % stepMs != 0L) {
                             drawLine(
-                                color = rulerMinorTickColor,
-                                start = Offset(mtx, h - 4f),
+                                color = tc.rulerMinor,
+                                start = Offset(mtx, h - 5f),
                                 end = Offset(mtx, h - 1f),
                                 strokeWidth = 1f
                             )
@@ -345,147 +403,168 @@ fun CapCutTimeline(
                         val tx = msToX(tMs)
                         if (tx in -24f..(w + 24f)) {
                             drawLine(
-                                color = rulerTickColor,
-                                start = Offset(tx, h - 8f),
+                                color = tc.rulerTick,
+                                start = Offset(tx, h - 9f),
                                 end = Offset(tx, h - 1f),
-                                strokeWidth = 1.5f
+                                strokeWidth = 1.2f
                             )
                             drawText(
                                 textMeasurer = textMeasurer,
                                 text = formatMmSs(tMs),
-                                topLeft = Offset(tx + 4f, 1f),
+                                topLeft = Offset(tx + 3f, 2f),
                                 style = TextStyle(
                                     fontFamily = JetBrainsMonoFont,
-                                    fontSize = 9.sp,
-                                    color = rulerTextColor
+                                    fontSize = 8.5.sp,
+                                    color = tc.rulerText
                                 )
                             )
                         }
                         tMs += stepMs
                     }
                     drawLine(
-                        color = rulerMinorTickColor,
+                        color = tc.divider,
                         start = Offset(0f, h - 0.5f),
                         end = Offset(w, h - 0.5f),
                         strokeWidth = 1f
                     )
 
+                    // Crisp themed playhead head pill
                     val playX = msToX(positionMs).coerceIn(trackPadPx * 0.5f, w - trackPadPx * 0.5f)
-                    val headPath = Path().apply {
-                        moveTo(playX - 6f, h - 11f)
-                        lineTo(playX + 6f, h - 11f)
-                        lineTo(playX, h)
+                    drawRoundRect(
+                        color = tc.playhead,
+                        topLeft = Offset(playX - 4.5f, h - 10f),
+                        size = Size(9f, 10f),
+                        cornerRadius = CornerRadius(3f, 3f)
+                    )
+                    val tip = Path().apply {
+                        moveTo(playX - 4f, h - 2f)
+                        lineTo(playX + 4f, h - 2f)
+                        lineTo(playX, h + 1f)
                         close()
                     }
-                    drawPath(headPath, playheadColor)
+                    drawPath(tip, tc.playhead)
                 }
             }
 
-            // 2) Scrollable Multi-Lane Tracks Area + Floating "+ Add Effect" Action
+            // 2) Scrollable Track Lanes + Fixed Left Gutter
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .padding(horizontal = 4.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(vScrollState)
                 ) {
-                    // Left Track Icons Gutter (scrolls 1:1 with each track row; 48.dp wide for full M3 touch targets)
+                    // Left Gutter Icons (46dp wide with full 48dp interactive hit area)
                     Box(
                         modifier = Modifier
-                            .width(48.dp)
+                            .width(46.dp)
                             .height(totalTracksHeightDp.dp)
                     ) {
-                        TrackIconBadge(
+                        CapCutLaneIcon(
                             icon = Icons.Rounded.GraphicEq,
                             contentDescription = s.timelineVisualizerPrefix(styleName),
-                            activeTint = MaterialTheme.colorScheme.primary,
+                            tint = tc.mediaText,
+                            chipBg = tc.gutterChip,
+                            mutedTint = tc.mutedIcon,
+                            badgeTextColor = tc.onAccent,
                             active = true,
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
-                                .offset(y = (mediaTopDp - 9f).dp)
+                                .offset(y = (mediaTopDp - 6f).dp)
                                 .minimumInteractiveComponentSize()
                                 .clickable { onTrackTap(1) }
                         )
-
-                        TrackIconBadge(
+                        CapCutLaneIcon(
                             icon = Icons.Rounded.MusicNote,
                             contentDescription = s.dockTools[0],
-                            activeTint = laneAudio,
+                            tint = tc.audioWave,
+                            chipBg = tc.gutterChip,
+                            mutedTint = tc.mutedIcon,
+                            badgeTextColor = tc.onAccent,
                             active = hasAudio,
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
-                                .offset(y = (audioTopDp - 9f).dp)
+                                .offset(y = (audioTopDp - 10f).dp)
                                 .minimumInteractiveComponentSize()
                                 .clickable { onTrackTap(0) }
                         )
-
-                        TrackIconBadge(
+                        CapCutLaneIcon(
                             icon = Icons.Rounded.TextFields,
                             contentDescription = s.dockTools[3],
-                            activeTint = laneText,
+                            tint = tc.textBorder,
+                            chipBg = tc.gutterChip,
+                            mutedTint = tc.mutedIcon,
+                            badgeTextColor = tc.onAccent,
                             active = showTextOverlay && textOverlayLabel.isNotBlank(),
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
-                                .offset(y = (textTopDp - 10f).dp)
+                                .offset(y = (textTopDp - 12f).dp)
                                 .minimumInteractiveComponentSize()
                                 .clickable { onTrackTap(3) }
                         )
-
                         for (laneIdx in 0 until fxLaneCount) {
                             val laneHasClips = effectiveLanes.any { it == laneIdx }
-                            TrackIconBadge(
+                            CapCutLaneIcon(
                                 icon = Icons.Rounded.AutoAwesome,
                                 contentDescription = s.dockTools[2],
-                                activeTint = laneFx,
+                                tint = tc.fxIconTint,
+                                chipBg = tc.gutterChip,
+                                mutedTint = tc.mutedIcon,
+                                badgeTextColor = tc.onAccent,
                                 active = laneHasClips,
                                 badgeText = if (fxLaneCount > 1) "${laneIdx + 1}" else null,
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
-                                    .offset(y = (fxStartTopDp + laneIdx * fxStrideDp - 10f).dp)
+                                    .offset(y = (fxStartTopDp + laneIdx * fxStrideDp - 12f).dp)
                                     .minimumInteractiveComponentSize()
                                     .clickable { onTrackTap(2) }
                             )
                         }
-
                         if (hasBgMedia && bgTopDp >= 0f) {
-                            TrackIconBadge(
+                            CapCutLaneIcon(
                                 icon = Icons.Rounded.Image,
                                 contentDescription = s.timelineBgLabel,
-                                activeTint = MaterialTheme.colorScheme.secondary,
+                                tint = tc.bgTrackText,
+                                chipBg = tc.gutterChip,
+                                mutedTint = tc.mutedIcon,
+                                badgeTextColor = tc.onAccent,
                                 active = true,
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
-                                    .offset(y = (bgTopDp - 11f).dp)
+                                    .offset(y = (bgTopDp - 13f).dp)
                                     .minimumInteractiveComponentSize()
                                     .clickable { onTrackTap(4) }
                             )
                         }
-
                         if (hasLogoWatermark && logoTopDp >= 0f) {
-                            TrackIconBadge(
+                            CapCutLaneIcon(
                                 icon = Icons.Rounded.Verified,
                                 contentDescription = s.timelineBrandLabel,
-                                activeTint = MaterialTheme.colorScheme.tertiary,
+                                tint = tc.logoTrackText,
+                                chipBg = tc.gutterChip,
+                                mutedTint = tc.mutedIcon,
+                                badgeTextColor = tc.onAccent,
                                 active = true,
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
-                                    .offset(y = (logoTopDp - 11f).dp)
+                                    .offset(y = (logoTopDp - 13f).dp)
                                     .minimumInteractiveComponentSize()
                                     .clickable { onTrackTap(5) }
                             )
                         }
                     }
 
-                    // Multi-Lane Canvas (each content & non-overlapping effect gets its own row)
+                    // Multi-Lane Canvas
                     Canvas(
                         modifier = Modifier
                             .weight(1f)
                             .height(totalTracksHeightDp.dp)
                             .testTag("timeline_canvas")
-                            .semantics { contentDescription = "Linha do tempo multi-faixas estilo CapCut" }
+                            .semantics { contentDescription = "CapCut multi-lane timeline" }
                             .pointerInput(safeDuration, zoom, scrollFraction) {
                                 detectTransformGestures { _, pan, gestureZoom, _ ->
                                     if (abs(gestureZoom - 1f) > 0.02f) {
@@ -501,7 +580,7 @@ fun CapCutTimeline(
                             }
                             .pointerInput(
                                 safeDuration, zoom, scrollFraction, effectClips, effectiveLanes,
-                                hasAudio, showTextOverlay, hasBgMedia, hasLogoWatermark, fxLaneCount
+                                selectedEffectIndex, hasAudio, showTextOverlay, hasBgMedia, hasLogoWatermark, fxLaneCount
                             ) {
                                 detectTapGestures { offset ->
                                     val viewW = max(1f, size.width - trackPadPx * 2f)
@@ -541,9 +620,11 @@ fun CapCutTimeline(
                                                     tapMs in effectClips[idx].startMs..effectClips[idx].endMs
                                             } ?: -1
                                             if (hitIdx >= 0) {
-                                                onSelectEffect(hitIdx)
-                                            } else if (effectClips.isEmpty()) {
-                                                onAddEffectClick()
+                                                if (hitIdx == selectedEffectIndex) {
+                                                    onOpenEffectSettings()
+                                                } else {
+                                                    onSelectEffect(hitIdx)
+                                                }
                                             } else {
                                                 onSelectEffect(-1)
                                                 onSeek(tapMs)
@@ -685,58 +766,94 @@ fun CapCutTimeline(
 
                         val fullX0 = msToX(0L)
                         val fullW = max(32f, msToX(safeDuration) - fullX0)
+                        val r6 = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                        val r5 = CornerRadius(5.dp.toPx(), 5.dp.toPx())
 
-                        // Row 1: Main Visualizer / Canvas Track
+                        // Row 1: Main Visualizer Filmstrip Track
                         drawRoundRect(
-                            brush = Brush.horizontalGradient(listOf(mediaStartColor, mediaEndColor)),
+                            brush = Brush.horizontalGradient(
+                                listOf(tc.mediaStart, tc.mediaMid, tc.mediaEnd)
+                            ),
                             topLeft = Offset(fullX0, mediaTopPx),
                             size = Size(fullW, mediaHeightPx),
-                            cornerRadius = CornerRadius(12f, 12f)
+                            cornerRadius = r6
+                        )
+                        // Subtle vertical filmstrip frame dividers across the visualizer strip
+                        val frameW = with(density) { 42.dp.toPx() }
+                        var fx = fullX0 + frameW
+                        while (fx < fullX0 + fullW - 8f) {
+                            drawLine(
+                                color = tc.mediaFrameLine,
+                                start = Offset(fx, mediaTopPx + 3f),
+                                end = Offset(fx, mediaTopPx + mediaHeightPx - 3f),
+                                strokeWidth = 1f
+                            )
+                            fx += frameW
+                        }
+                        drawRoundRect(
+                            color = tc.divider,
+                            topLeft = Offset(fullX0, mediaTopPx),
+                            size = Size(fullW, mediaHeightPx),
+                            cornerRadius = r6,
+                            style = Stroke(width = 1f)
                         )
                         if (fullW > 80f) {
+                            drawRoundRect(
+                                color = (if (tc.isDark) Color.Black else Color.White).copy(alpha = 0.35f),
+                                topLeft = Offset(fullX0 + 6f, mediaTopPx + 6f),
+                                size = Size(minOf(fullW - 12f, 165f), mediaHeightPx - 12f),
+                                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                            )
                             drawText(
                                 textMeasurer = textMeasurer,
                                 text = s.timelineVisualizerPrefix(styleName),
-                                topLeft = Offset(fullX0 + 12f, mediaTopPx + 7f),
+                                topLeft = Offset(fullX0 + 11f, mediaTopPx + 10f),
                                 style = TextStyle(
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = mediaContentColor
+                                    color = tc.mediaText
                                 )
                             )
                         }
 
-                        // Row 2: Audio Track
+                        // Row 2: Audio Waveform Track
                         if (hasAudio) {
                             val trimX0 = msToX(trimStartMs)
                             val trimX1 = msToX(effectiveTrimEnd)
                             val audioW = max(18f, trimX1 - trimX0)
                             drawRoundRect(
-                                color = slotBgEmpty,
+                                color = tc.trackEmpty,
                                 topLeft = Offset(fullX0, audioTopPx),
                                 size = Size(fullW, audioHeightPx),
-                                cornerRadius = CornerRadius(12f, 12f)
+                                cornerRadius = r5
                             )
                             drawRoundRect(
-                                color = laneAudio,
+                                color = tc.audioBg,
                                 topLeft = Offset(trimX0, audioTopPx),
                                 size = Size(audioW, audioHeightPx),
-                                cornerRadius = CornerRadius(12f, 12f)
+                                cornerRadius = r5
+                            )
+                            drawRoundRect(
+                                color = tc.audioWave.copy(alpha = 0.6f),
+                                topLeft = Offset(trimX0, audioTopPx),
+                                size = Size(audioW, audioHeightPx),
+                                cornerRadius = r5,
+                                style = Stroke(width = 1f)
                             )
                             val nPeaks = peaks.size
                             if (nPeaks > 0) {
                                 val stepW = totalW / nPeaks
-                                val midY = audioTopPx + audioHeightPx * 0.54f
-                                val maxAmp = audioHeightPx * 0.34f
+                                val midY = audioTopPx + audioHeightPx * 0.62f
+                                val maxAmp = audioHeightPx * 0.28f
                                 for (i in 0 until nPeaks) {
                                     val px = originX + (i + 0.5f) * stepW
-                                    if (px < trimX0 + 6f || px > trimX1 - 6f) continue
-                                    val amp = max(0.08f, peaks[i]) * maxAmp
+                                    if (px < trimX0 + 8f || px > trimX1 - 8f) continue
+                                    val amp = max(0.1f, peaks[i]) * maxAmp
                                     drawLine(
-                                        color = audioContent.copy(alpha = 0.36f),
+                                        color = tc.audioWave.copy(alpha = 0.72f),
                                         start = Offset(px, midY - amp),
                                         end = Offset(px, midY + amp),
-                                        strokeWidth = max(1.6f, stepW * 0.48f),
+                                        strokeWidth = max(1.4f, stepW * 0.44f),
                                         cap = StrokeCap.Round
                                     )
                                 }
@@ -744,128 +861,63 @@ fun CapCutTimeline(
                             if (audioW > 64f && trackLabel.isNotBlank()) {
                                 drawText(
                                     textMeasurer = textMeasurer,
-                                    text = trackLabel.take(24),
-                                    topLeft = Offset(trimX0 + 12f, audioTopPx + 7f),
+                                    text = trackLabel.take(26),
+                                    topLeft = Offset(trimX0 + 10f, audioTopPx + 3f),
                                     style = TextStyle(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = audioContent
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = tc.audioText
                                     )
                                 )
                             }
-                            drawRoundRect(audioContent, Offset(trimX0 + 2f, audioTopPx + 5f), Size(4f, audioHeightPx - 10f), CornerRadius(3f, 3f))
-                            drawRoundRect(audioContent, Offset(trimX1 - 6f, audioTopPx + 5f), Size(4f, audioHeightPx - 10f), CornerRadius(3f, 3f))
+                            drawRoundRect(tc.handle, Offset(trimX0 + 1f, audioTopPx + 4f), Size(3.5f, audioHeightPx - 8f), CornerRadius(2f, 2f))
+                            drawRoundRect(tc.handle, Offset(trimX1 - 4.5f, audioTopPx + 4f), Size(3.5f, audioHeightPx - 8f), CornerRadius(2f, 2f))
                         } else {
-                            drawRoundRect(
-                                color = slotBgEmpty,
-                                topLeft = Offset(fullX0, audioTopPx),
-                                size = Size(fullW, audioHeightPx),
-                                cornerRadius = CornerRadius(12f, 12f)
-                            )
-                            drawRoundRect(
-                                color = slotBorderEmpty,
-                                topLeft = Offset(fullX0, audioTopPx),
-                                size = Size(fullW, audioHeightPx),
-                                cornerRadius = CornerRadius(12f, 12f),
-                                style = dashStroke
-                            )
+                            drawRoundRect(tc.trackEmpty, Offset(fullX0, audioTopPx), Size(fullW, audioHeightPx), r5)
+                            drawRoundRect(tc.trackEmptyBorder, Offset(fullX0, audioTopPx), Size(fullW, audioHeightPx), r5, style = dashStroke)
                             drawText(
                                 textMeasurer = textMeasurer,
                                 text = s.timelineAddAudio,
-                                topLeft = Offset(fullX0 + 14f, audioTopPx + 7f),
-                                style = TextStyle(
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = slotTextMuted
-                                )
+                                topLeft = Offset(fullX0 + 12f, audioTopPx + 6f),
+                                style = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.Medium, color = tc.mutedIcon)
                             )
                         }
 
-                        // Row 3: Text Overlay Track
+                        // Row 3: Text Track
                         if (showTextOverlay && textOverlayLabel.isNotBlank()) {
-                            drawRoundRect(
-                                color = laneText,
-                                topLeft = Offset(fullX0, textTopPx),
-                                size = Size(fullW, textHeightPx),
-                                cornerRadius = CornerRadius(12f, 12f)
-                            )
+                            drawRoundRect(tc.textBg, Offset(fullX0, textTopPx), Size(fullW, textHeightPx), r5)
+                            drawRoundRect(tc.textBorder.copy(alpha = 0.65f), Offset(fullX0, textTopPx), Size(fullW, textHeightPx), r5, style = Stroke(1f))
                             if (fullW > 56f) {
                                 drawText(
                                     textMeasurer = textMeasurer,
-                                    text = textOverlayLabel.take(28),
-                                    topLeft = Offset(fullX0 + 12f, textTopPx + 6f),
-                                    style = TextStyle(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = textContent
-                                    )
+                                    text = textOverlayLabel.take(30),
+                                    topLeft = Offset(fullX0 + 10f, textTopPx + 5f),
+                                    style = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = tc.textContent)
                                 )
                             }
                         } else {
-                            drawRoundRect(
-                                color = slotBgEmpty,
-                                topLeft = Offset(fullX0, textTopPx),
-                                size = Size(fullW, textHeightPx),
-                                cornerRadius = CornerRadius(12f, 12f)
-                            )
-                            drawRoundRect(
-                                color = slotBorderEmpty,
-                                topLeft = Offset(fullX0, textTopPx),
-                                size = Size(fullW, textHeightPx),
-                                cornerRadius = CornerRadius(12f, 12f),
-                                style = dashStroke
-                            )
+                            drawRoundRect(tc.trackEmpty, Offset(fullX0, textTopPx), Size(fullW, textHeightPx), r5)
+                            drawRoundRect(tc.trackEmptyBorder, Offset(fullX0, textTopPx), Size(fullW, textHeightPx), r5, style = dashStroke)
                             drawText(
                                 textMeasurer = textMeasurer,
                                 text = s.timelineAddText,
-                                topLeft = Offset(fullX0 + 14f, textTopPx + 6f),
-                                style = TextStyle(
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = slotTextMuted
-                                )
+                                topLeft = Offset(fullX0 + 12f, textTopPx + 5f),
+                                style = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.Medium, color = tc.mutedIcon)
                             )
                         }
 
-                        // Rows 4..N: Dedicated Non-Overlapping Effect Sub-Lanes
+                        // Rows 4..N: Strictly Non-Overlapping FX Sub-Lanes
                         for (laneIdx in 0 until fxLaneCount) {
                             val laneTopPx = fxStartTopPx + laneIdx * fxStridePx
-                            drawRoundRect(
-                                color = slotBgEmpty,
-                                topLeft = Offset(fullX0, laneTopPx),
-                                size = Size(fullW, fxHeightPx),
-                                cornerRadius = CornerRadius(12f, 12f)
-                            )
+                            drawRoundRect(tc.trackEmpty, Offset(fullX0, laneTopPx), Size(fullW, fxHeightPx), r5)
                             if (effectClips.isEmpty() && laneIdx == 0) {
-                                drawRoundRect(
-                                    color = slotBorderEmpty,
-                                    topLeft = Offset(fullX0, laneTopPx),
-                                    size = Size(fullW, fxHeightPx),
-                                    cornerRadius = CornerRadius(12f, 12f),
-                                    style = dashStroke
-                                )
-                                drawText(
-                                    textMeasurer = textMeasurer,
-                                    text = s.timelineAddEffect,
-                                    topLeft = Offset(fullX0 + 14f, laneTopPx + 6f),
-                                    style = TextStyle(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = slotTextMuted
-                                    )
-                                )
+                                drawRoundRect(tc.trackEmptyBorder, Offset(fullX0, laneTopPx), Size(fullW, fxHeightPx), r5, style = dashStroke)
                             } else {
-                                drawRoundRect(
-                                    color = dividerColor,
-                                    topLeft = Offset(fullX0, laneTopPx),
-                                    size = Size(fullW, fxHeightPx),
-                                    cornerRadius = CornerRadius(12f, 12f),
-                                    style = Stroke(width = 1f)
-                                )
+                                drawRoundRect(tc.divider, Offset(fullX0, laneTopPx), Size(fullW, fxHeightPx), r5, style = Stroke(0.8f))
                             }
                         }
 
-                        // Draw non-dragged clips first, then dragged clip on top so drag stays crystal clear
+                        // Clips drawn on their assigned non-overlapping lane (dragged clip on top)
                         for (pass in 0..1) {
                             for (i in effectClips.indices) {
                                 val isDragged = i == dragClipIndex
@@ -875,117 +927,91 @@ fun CapCutTimeline(
                                 val laneTopPx = fxStartTopPx + laneIdx * fxStridePx
                                 val cx0 = msToX(clip.startMs)
                                 val cx1 = msToX(clip.endMs)
-                                val cw = max(28f, cx1 - cx0)
+                                val cw = max(24f, cx1 - cx0)
                                 val col = Color(clip.colorInt())
                                 val isSelected = i == selectedEffectIndex
 
                                 drawRoundRect(
-                                    color = col,
+                                    color = col.copy(alpha = if (isSelected) 0.42f else 0.28f),
                                     topLeft = Offset(cx0, laneTopPx),
                                     size = Size(cw, fxHeightPx),
-                                    cornerRadius = CornerRadius(12f, 12f)
+                                    cornerRadius = r5
+                                )
+                                drawRoundRect(
+                                    color = col,
+                                    topLeft = Offset(cx0, laneTopPx),
+                                    size = Size(4.dp.toPx(), fxHeightPx),
+                                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
                                 )
                                 if (isSelected) {
                                     drawRoundRect(
-                                        color = playheadColor,
+                                        color = tc.handle,
                                         topLeft = Offset(cx0, laneTopPx),
                                         size = Size(cw, fxHeightPx),
-                                        cornerRadius = CornerRadius(12f, 12f),
-                                        style = Stroke(width = 2.4f)
+                                        cornerRadius = r5,
+                                        style = Stroke(width = 2.dp.toPx())
                                     )
-                                    drawRoundRect(playheadColor, Offset(cx0 + 3f, laneTopPx + 5f), Size(3.5f, fxHeightPx - 10f), CornerRadius(2f, 2f))
-                                    drawRoundRect(playheadColor, Offset(cx0 + cw - 6.5f, laneTopPx + 5f), Size(3.5f, fxHeightPx - 10f), CornerRadius(2f, 2f))
+                                    drawRoundRect(tc.handle, Offset(cx0 + 2f, laneTopPx + 4f), Size(3.dp.toPx(), fxHeightPx - 8f), CornerRadius(2f, 2f))
+                                    drawRoundRect(tc.handle, Offset(cx0 + cw - 3.dp.toPx() - 2f, laneTopPx + 4f), Size(3.dp.toPx(), fxHeightPx - 8f), CornerRadius(2f, 2f))
+                                } else {
+                                    drawRoundRect(
+                                        color = col.copy(alpha = 0.65f),
+                                        topLeft = Offset(cx0, laneTopPx),
+                                        size = Size(cw, fxHeightPx),
+                                        cornerRadius = r5,
+                                        style = Stroke(width = 0.9f)
+                                    )
                                 }
-                                if (cw > 42f) {
+                                if (cw > 44f) {
                                     drawText(
                                         textMeasurer = textMeasurer,
                                         text = clip.name(),
-                                        topLeft = Offset(cx0 + 10f, laneTopPx + 6f),
+                                        topLeft = Offset(cx0 + 9.dp.toPx(), laneTopPx + 4.5f),
                                         style = TextStyle(
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF101218)
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = tc.clipText
                                         )
                                     )
                                 }
                             }
                         }
 
-                        // Optional Active Background / Media Row
+                        // Optional Active Background Media Track
                         if (hasBgMedia && bgTopPx >= 0f) {
-                            drawRoundRect(
-                                color = bgTrackColor,
-                                topLeft = Offset(fullX0, bgTopPx),
-                                size = Size(fullW, bgHeightPx),
-                                cornerRadius = CornerRadius(12f, 12f)
-                            )
+                            drawRoundRect(tc.bgTrack, Offset(fullX0, bgTopPx), Size(fullW, bgHeightPx), r5)
                             if (fullW > 56f) {
                                 drawText(
                                     textMeasurer = textMeasurer,
                                     text = s.timelineBgLabel,
-                                    topLeft = Offset(fullX0 + 12f, bgTopPx + 5f),
-                                    style = TextStyle(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = bgTrackContent
-                                    )
+                                    topLeft = Offset(fullX0 + 10f, bgTopPx + 4f),
+                                    style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Medium, color = tc.bgTrackText)
                                 )
                             }
                         }
 
-                        // Optional Active Watermark / Logo Row
+                        // Optional Active Watermark / Logo Track
                         if (hasLogoWatermark && logoTopPx >= 0f) {
-                            drawRoundRect(
-                                color = logoTrackColor,
-                                topLeft = Offset(fullX0, logoTopPx),
-                                size = Size(fullW, logoHeightPx),
-                                cornerRadius = CornerRadius(12f, 12f)
-                            )
+                            drawRoundRect(tc.logoTrack, Offset(fullX0, logoTopPx), Size(fullW, logoHeightPx), r5)
                             if (fullW > 56f) {
                                 drawText(
                                     textMeasurer = textMeasurer,
                                     text = s.timelineBrandLabel,
-                                    topLeft = Offset(fullX0 + 12f, logoTopPx + 5f),
-                                    style = TextStyle(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = logoTrackContent
-                                    )
+                                    topLeft = Offset(fullX0 + 10f, logoTopPx + 4f),
+                                    style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Medium, color = tc.logoTrackText)
                                 )
                             }
                         }
 
-                        // Playhead vertical line spanning all rows seamlessly
+                        // Continuous crisp themed playhead line
                         val playX = msToX(positionMs).coerceIn(trackPadPx * 0.5f, w - trackPadPx * 0.5f)
                         drawLine(
-                            color = playheadColor,
+                            color = tc.playhead,
                             start = Offset(playX, 0f),
                             end = Offset(playX, h),
-                            strokeWidth = 2.4f
+                            strokeWidth = 2f
                         )
                     }
-                }
-
-                // Quick-add "+" chip pinned cleanly at bottom-end without covering FX rows
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 4.dp, bottom = 4.dp)
-                        .minimumInteractiveComponentSize()
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(primaryContainerColor)
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), CircleShape)
-                        .clickable(onClick = onAddEffectClick)
-                        .testTag("timeline_add_effect_chip"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = s.timelineAddEffect,
-                        tint = onPrimaryContainerColor,
-                        modifier = Modifier.size(18.dp)
-                    )
                 }
             }
         }
@@ -993,49 +1019,54 @@ fun CapCutTimeline(
 }
 
 @Composable
-private fun TrackIconBadge(
+private fun CapCutLaneIcon(
     icon: ImageVector,
     contentDescription: String,
-    activeTint: Color,
+    tint: Color,
+    chipBg: Color,
+    mutedTint: Color,
+    badgeTextColor: Color,
     active: Boolean,
     badgeText: String? = null,
     modifier: Modifier = Modifier
 ) {
-    val borderColor = if (active) activeTint.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-    val iconColor = if (active) activeTint else MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         modifier = modifier,
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .border(1.dp, borderColor, CircleShape),
+                .size(24.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(chipBg)
+                .border(
+                    width = 0.8.dp,
+                    color = if (active) tint.copy(alpha = 0.55f) else mutedTint.copy(alpha = 0.22f),
+                    shape = RoundedCornerShape(7.dp)
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = iconColor,
-                modifier = Modifier.size(15.dp)
+                tint = if (active) tint else mutedTint,
+                modifier = Modifier.size(14.dp)
             )
         }
         if (!badgeText.isNullOrBlank()) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .size(13.dp)
+                    .size(12.dp)
                     .clip(CircleShape)
-                    .background(activeTint),
+                    .background(tint),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = badgeText,
-                    fontSize = 8.sp,
+                    fontSize = 7.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF101218)
+                    color = badgeTextColor
                 )
             }
         }
