@@ -291,7 +291,7 @@ private fun CapCraftEffectsPanel(
                     selected = isSelected,
                     onClick = {
                         if (isSelected) onOpenSettings()
-                        else onAddEffect(effectType, false)
+                        else onAddEffect(effectType, true)
                     },
                     modifier = Modifier.testTag("effect_card_$effectType")
                 ) {

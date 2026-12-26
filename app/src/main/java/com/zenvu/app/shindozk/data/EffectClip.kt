@@ -1,5 +1,10 @@
 package com.zenvu.app.shindozk.data
 
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
 /**
  * Clipe de efeito posicionado na linha do tempo (estilo CapCut).
  * Aplicado pelo renderizador GPU somente durante [startMs, endMs].
@@ -7,11 +12,39 @@ package com.zenvu.app.shindozk.data
 data class EffectClip(
     var type: Int,
     var startMs: Long,
-    var endMs: Long
+    var endMs: Long,
+    var intensity: Float = 0.30f,
+    var fadeMs: Long = 0L
 ) {
     fun name(): String = NAMES[type.coerceIn(0, NAMES.lastIndex)]
 
     fun colorInt(): Int = COLORS[type.coerceIn(0, COLORS.lastIndex)]
+
+    /**
+     * Smoothstep time-bounded envelope in [0, 1] scaled by [intensity].
+     * When [fadeMs] is 0, picks an automatic crisp fade (up to 180 ms or 22% of clip length).
+     */
+    fun envelopeAt(posMs: Long): Float {
+        if (posMs < startMs || posMs > endMs) return 0f
+        val len = max(1L, endMs - startMs).toFloat()
+        val fade = if (fadeMs > 0L) {
+            min(len * 0.5f, fadeMs.toFloat())
+        } else {
+            min(len * 0.22f, 180f)
+        }
+        val env = if (fade <= 0.5f) {
+            1f
+        } else {
+            val fromStart = (posMs - startMs).toFloat()
+            val fromEnd = (endMs - posMs).toFloat()
+            val tIn = (fromStart / fade).coerceIn(0f, 1f)
+            val tOut = (fromEnd / fade).coerceIn(0f, 1f)
+            val sIn = tIn * tIn * (3f - 2f * tIn)
+            val sOut = tOut * tOut * (3f - 2f * tOut)
+            min(sIn, sOut)
+        }
+        return env * intensity.coerceIn(0.1f, 2.0f)
+    }
 
     companion object {
         const val SHAKE = 0
@@ -63,9 +96,14 @@ data class EffectClip(
             if (raw.isNullOrEmpty()) return list
             for (part in raw.split(";")) {
                 val f = part.split(",")
-                if (f.size != 3) continue
+                if (f.size < 3) continue
                 try {
-                    list.add(EffectClip(f[0].toInt(), f[1].toLong(), f[2].toLong()))
+                    val type = f[0].toInt()
+                    val start = max(0L, f[1].toLong())
+                    val end = max(start + 1L, f[2].toLong())
+                    val intensity = if (f.size >= 4) f[3].toFloat().coerceIn(0.1f, 2.0f) else 0.30f
+                    val fadeMs = if (f.size >= 5) f[4].toLong().coerceIn(0L, 2000L) else 0L
+                    list.add(EffectClip(type, start, end, intensity, fadeMs))
                 } catch (_: Exception) {
                 }
             }
@@ -74,7 +112,15 @@ data class EffectClip(
 
         fun serialize(list: List<EffectClip>): String {
             return list.joinToString(";") { e ->
-                "${e.type},${e.startMs.coerceAtLeast(0L)},${e.endMs}"
+                val s = e.startMs.coerceAtLeast(0L)
+                val end = max(s + 1L, e.endMs)
+                val inten = e.intensity.coerceIn(0.1f, 2.0f)
+                val fade = e.fadeMs.coerceIn(0L, 2000L)
+                if (abs(inten - 0.30f) < 0.005f && fade == 0L) {
+                    "${e.type},$s,$end"
+                } else {
+                    "${e.type},$s,$end,${String.format(Locale.US, "%.2f", inten)},$fade"
+                }
             }
         }
 

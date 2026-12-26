@@ -739,7 +739,7 @@ private fun EditorTransportBar(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Undo,
-                    contentDescription = "Undo",
+                    contentDescription = s.editor.undoCd,
                     tint = if (canUndo) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.35f),
                     modifier = Modifier.size(20.dp)
                 )
@@ -751,7 +751,7 @@ private fun EditorTransportBar(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Redo,
-                    contentDescription = "Redo",
+                    contentDescription = s.editor.redoCd,
                     tint = if (canRedo) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.35f),
                     modifier = Modifier.size(20.dp)
                 )

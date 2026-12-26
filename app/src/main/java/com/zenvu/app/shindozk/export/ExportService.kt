@@ -20,6 +20,8 @@ import com.zenvu.app.shindozk.ui.MainActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
@@ -185,8 +187,10 @@ class ExportService : Service() {
                 return
             }
 
-            val bg: Bitmap? = if (!bgPath.isNullOrEmpty()) {
-                try { BitmapFactory.decodeFile(bgPath) } catch (_: Throwable) { null }
+            val bg: Bitmap? = decodeSampledBitmap(bgPath, 1920)
+            val centerIsGif = cfg.centerImagePath.lowercase(Locale.US).endsWith(".gif")
+            val customCover: Bitmap? = if (!centerIsGif && cfg.centerImagePath.isNotEmpty()) {
+                decodeSampledBitmap(cfg.centerImagePath, 1080)
             } else null
 
             if (eng.title.trim().isNotEmpty() &&
@@ -204,43 +208,48 @@ class ExportService : Service() {
             exporter = vidExp
             val done = CountDownLatch(1)
 
-            vidExp.exportAsync(this, eng, cfg, bg, null, maxMs, startMs, object : VideoExporter.Callback {
-                private var lastNotified = -1
-                override fun onProgress(percent: Int, status: String) {
-                    val pct = 4 + (percent * 0.96f).roundToInt()
-                    _snapshot.value = _snapshot.value.copy(percent = pct, status = status)
-                    if (pct != lastNotified) {
-                        lastNotified = pct
-                        postProgress(pct, status, projectId)
+            try {
+                vidExp.exportAsync(this, eng, cfg, bg, customCover, maxMs, startMs, object : VideoExporter.Callback {
+                    private var lastNotified = -1
+                    override fun onProgress(percent: Int, status: String) {
+                        val pct = 4 + (percent * 0.96f).roundToInt()
+                        _snapshot.value = _snapshot.value.copy(percent = pct, status = status)
+                        if (pct != lastNotified) {
+                            lastNotified = pct
+                            postProgress(pct, status, projectId)
+                        }
                     }
-                }
 
-                override fun onComplete(savedUri: Uri?, displayPath: String) {
-                    val elapsed = if (_snapshot.value.startedAtMs > 0L) {
-                        SystemClock.elapsedRealtime() - _snapshot.value.startedAtMs
-                    } else 0L
-                    _snapshot.value = _snapshot.value.copy(
-                        state = ExportRunState.DONE,
-                        percent = 100,
-                        status = "Vídeo exportado",
-                        uri = savedUri,
-                        displayPath = displayPath,
-                        elapsedMs = elapsed
-                    )
-                    showFinalNotification(savedUri, displayPath, true)
-                    done.countDown()
-                }
+                    override fun onComplete(savedUri: Uri?, displayPath: String) {
+                        val elapsed = if (_snapshot.value.startedAtMs > 0L) {
+                            SystemClock.elapsedRealtime() - _snapshot.value.startedAtMs
+                        } else 0L
+                        _snapshot.value = _snapshot.value.copy(
+                            state = ExportRunState.DONE,
+                            percent = 100,
+                            status = "Vídeo exportado",
+                            uri = savedUri,
+                            displayPath = displayPath,
+                            elapsedMs = elapsed
+                        )
+                        showFinalNotification(savedUri, displayPath, true)
+                        done.countDown()
+                    }
 
-                override fun onError(message: String) {
-                    _snapshot.value = _snapshot.value.copy(
-                        state = ExportRunState.ERROR,
-                        status = message
-                    )
-                    if (!cancelled) showFinalNotification(null, message, false)
-                    done.countDown()
-                }
-            })
-            done.await()
+                    override fun onError(message: String) {
+                        _snapshot.value = _snapshot.value.copy(
+                            state = ExportRunState.ERROR,
+                            status = message
+                        )
+                        if (!cancelled) showFinalNotification(null, message, false)
+                        done.countDown()
+                    }
+                })
+                done.await()
+            } finally {
+                if (bg != null && !bg.isRecycled) bg.recycle()
+                if (customCover != null && !customCover.isRecycled) customCover.recycle()
+            }
         } catch (t: Throwable) {
             val msg = t.message ?: "Erro inesperado."
             _snapshot.value = _snapshot.value.copy(state = ExportRunState.ERROR, status = msg)
@@ -249,6 +258,24 @@ class ExportService : Service() {
             audio = null
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
+        }
+    }
+
+    private fun decodeSampledBitmap(path: String?, maxSide: Int): Bitmap? {
+        if (path.isNullOrBlank()) return null
+        return try {
+            val file = File(path)
+            if (!file.exists() || !file.isFile) return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            val srcMax = maxOf(bounds.outWidth, bounds.outHeight)
+            if (srcMax <= 0) return null
+            var sample = 1
+            while (srcMax / sample > maxSide * 2) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeFile(path, opts)
+        } catch (_: Throwable) {
+            null
         }
     }
 

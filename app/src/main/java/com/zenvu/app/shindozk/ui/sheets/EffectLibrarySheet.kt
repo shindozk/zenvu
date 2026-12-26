@@ -98,7 +98,7 @@ fun EffectLibrarySheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var search by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableIntStateOf(0) }
-    var applyFullTrack by remember { mutableStateOf(false) }
+    var applyFullTrack by remember { mutableStateOf(true) }
 
     val effectIndices = remember(search, selectedCategory) {
         EffectClip.NAMES.indices.filter { idx ->

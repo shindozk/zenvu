@@ -1310,9 +1310,10 @@ private fun MinimalAiComposer(
                     .testTag("ai_send_button"),
                 contentAlignment = Alignment.Center
             ) {
+                val strings = LocalStudioStrings.current
                 Icon(
                     imageVector = if (isThinking) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
-                    contentDescription = if (isThinking) "Stop" else "Send",
+                    contentDescription = if (isThinking) strings.stopAi else strings.ai.sendCd,
                     tint = when {
                         isThinking -> AiSurface.TextPrimary
                         canSend -> Color(0xFF0A0D12)

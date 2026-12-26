@@ -200,7 +200,6 @@ class VideoExporter {
 
                 // 4. Loop de renderização GPU -> EGL -> MediaCodec
                 val totalFrames = max(1, ceil((durMs / 1000.0) * fps).toInt())
-                val frameDurNs = 1_000_000_000L / fps
                 val dtSec = 1f / fps
                 val vInfo = MediaCodec.BufferInfo()
                 var muxVideoTrack = -1
@@ -248,7 +247,8 @@ class VideoExporter {
                 val perfStart = SystemClock.elapsedRealtime()
                 for (frame in 0 until totalFrames) {
                     if (cancelled) break
-                    val posMs = startOffset + (frame * 1000L) / fps
+                    val posUs = (frame * 1_000_000L) / fps
+                    val posMs = startOffset + (posUs + 500L) / 1000L
                     glRenderer.renderFrame(
                         w = w,
                         h = h,
@@ -261,7 +261,7 @@ class VideoExporter {
                         isPlaying = true,
                         targetFbo = 0
                     )
-                    egl.setPresentationTime(frame * frameDurNs)
+                    egl.setPresentationTime(posUs * 1000L)
                     egl.swapBuffers()
                     drainEncoder(false)
 

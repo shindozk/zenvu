@@ -29,7 +29,6 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.random.Random
 
 /**
  * Estado calculado por frame para alimentar os shaders OpenGL ES 3.0 (partículas,
@@ -58,7 +57,8 @@ data class FrameUniforms(
     val centerXNorm: Float,
     val centerYNorm: Float,
     val ringRadii: FloatArray,
-    val ringAlphas: FloatArray
+    val ringAlphas: FloatArray,
+    val frameTimeSec: Float
 )
 
 /**
@@ -95,7 +95,6 @@ class VisualizerOverlayPainter {
     private val path = Path()
     private val path2 = Path()
     private val rf = RectF()
-    private val rng = Random(42L)
 
     // Buffers de análise
     private val rawBins = FloatArray(AudioEngine.BINS)
@@ -217,18 +216,22 @@ class VisualizerOverlayPainter {
         audio.getSpectrumAt(posMs, rawBins, rawWave, bands)
         val sens = cfg.sensitivity
         val fastMix = (1f - cfg.smoothing).coerceIn(0.08f, 0.65f)
+        val slowRate = expSmoothFactor(0.22f, dtSec)
+        val slowerRate = expSmoothFactor(0.14f, dtSec)
         for (i in 0 until AudioEngine.BINS) {
             val target = min(1.45f, rawBins[i] * sens)
-            val rate = if (target > smoothBins[i]) min(1f, fastMix * 1.45f) else fastMix * 0.55f
+            val rate60 = if (target > smoothBins[i]) min(0.99f, fastMix * 1.45f) else fastMix * 0.55f
+            val rate = expSmoothFactor(rate60, dtSec)
             smoothBins[i] += (target - smoothBins[i]) * rate
-            slowBins[i] += (smoothBins[i] - slowBins[i]) * 0.22f
-            slowerBins[i] += (slowBins[i] - slowerBins[i]) * 0.14f
+            slowBins[i] += (smoothBins[i] - slowBins[i]) * slowRate
+            slowerBins[i] += (slowBins[i] - slowerBins[i]) * slowerRate
             if (smoothBins[i] > peakBins[i]) peakBins[i] = smoothBins[i]
             else peakBins[i] = max(0f, peakBins[i] - dtSec * 0.45f)
         }
+        val waveRate = expSmoothFactor(0.42f, dtSec)
         for (i in 0 until AudioEngine.WAVE_PTS) {
             val target = (rawWave[i] * sens).coerceIn(-1.4f, 1.4f)
-            smoothWave[i] += (target - smoothWave[i]) * 0.42f
+            smoothWave[i] += (target - smoothWave[i]) * waveRate
         }
 
         // 2. Detecção de batida
@@ -256,11 +259,12 @@ class VisualizerOverlayPainter {
             effectSrc = cfg.effectClips
             effectList = EffectClip.parse(cfg.effectClips)
         }
+        if (posMs < lastFxBurstMs || posMs - lastFxBurstMs > 1000L) {
+            lastFxBurstMs = posMs - 200L
+        }
         effectList?.forEach { e ->
             if (posMs in e.startMs..e.endMs) {
-                val len = max(1L, e.endMs - e.startMs).toFloat()
-                val u = (posMs - e.startMs) / len
-                val env = min(1f, min(u, 1f - u) * 7f)
+                val env = e.envelopeAt(posMs)
                 when (e.type) {
                     EffectClip.SHAKE -> fxShake = max(fxShake, env)
                     EffectClip.ZOOM -> fxZoom = max(fxZoom, env)
@@ -272,9 +276,11 @@ class VisualizerOverlayPainter {
                     EffectClip.WAVE -> fxWave = max(fxWave, env)
                     EffectClip.DOLLY -> fxDolly = max(fxDolly, env)
                     EffectClip.BURST -> {
-                        if (posMs - lastFxBurstMs > 140L) {
+                        if (posMs - lastFxBurstMs >= 140L) {
                             lastFxBurstMs = posMs
-                            if (cfg.particlesEnabled) burstCount += 8
+                            if (cfg.particlesEnabled) {
+                                burstCount += max(2, (8 * e.intensity.coerceIn(0.25f, 2.0f)).roundToInt())
+                            }
                         }
                     }
                 }
@@ -333,22 +339,21 @@ class VisualizerOverlayPainter {
         if (fxDolly > 0f) zoomFactor *= (1f - fxDolly * 0.22f)
         if (fxWave > 0f) tilt += sin(posMs * 0.004).toFloat() * fxWave * 9f
         if (fxGlitch > 0f) {
-            tx += (rng.nextFloat() - 0.5f) * fxGlitch * minDim * 0.025f
-            chroma = max(chroma, fxGlitch)
+            val jitter = deterministicHash(posMs / 33L) - 0.5f
+            tx += jitter * fxGlitch * minDim * 0.025f
         }
 
         var col1 = cfg.primaryColor
         var col2 = cfg.secondaryColor
         if (fxColor > 0f) {
-            col1 = ColorUtils.blend(col1, 0xFFF2A08C.toInt(), fxColor * 0.75f)
-            col2 = ColorUtils.blend(col2, 0xFF7DE8E0.toInt(), fxColor * 0.75f)
+            col1 = ColorUtils.blend(col1, 0xFFF2A08C.toInt(), (fxColor * 0.75f).coerceIn(0f, 1f))
+            col2 = ColorUtils.blend(col2, 0xFF7DE8E0.toInt(), (fxColor * 0.75f).coerceIn(0f, 1f))
         }
         if (cfg.colorOnBeat && pulse > 0.03f) {
             val mix = min(0.8f, pulse * 0.8f)
             col1 = ColorUtils.blend(cfg.primaryColor, cfg.secondaryColor, mix)
             col2 = ColorUtils.blend(cfg.secondaryColor, cfg.primaryColor, mix * 0.7f)
         }
-        if (fxChroma > 0f) chroma = max(chroma, fxChroma)
 
         // 6. Renderiza camada do visualizer (transparente para compor no FBO OpenGL)
         vizCanvas.drawColor(0, PorterDuff.Mode.CLEAR)
@@ -376,13 +381,21 @@ class VisualizerOverlayPainter {
             }
         }
 
-        val chromaAmt = if (cfg.chromaticEnabled && chroma * cfg.chromaticStrength > 0.04f) {
-            chroma * cfg.chromaticStrength * 0.018f
+        val beatChroma = if (cfg.chromaticEnabled) chroma * cfg.chromaticStrength else 0f
+        val effectiveChroma = max(beatChroma, max(fxChroma, fxGlitch * 0.85f))
+        val chromaAmt = if (effectiveChroma > 0.04f) {
+            min(0.055f, effectiveChroma * 0.018f)
         } else 0f
 
-        val flashAlpha = if ((cfg.beatFlash || fxFlash > 0.01f) && flash > 0.02f) {
-            min(0.36f, flash * 0.22f)
+        val beatFlashAlpha = if (cfg.beatFlash && flash > 0.02f) {
+            min(0.32f, flash * 0.22f)
         } else 0f
+        val clipFlashAlpha = if (fxFlash > 0.01f) {
+            min(0.45f, fxFlash * 0.34f)
+        } else 0f
+        val flashAlpha = min(0.48f, max(beatFlashAlpha, clipFlashAlpha))
+
+        val frameTimeSec = if (exactVideoFrames) posMs / 1000f else animTime
 
         return FrameUniforms(
             bassEnergy = bassEnergy,
@@ -407,7 +420,8 @@ class VisualizerOverlayPainter {
             centerXNorm = 0.5f,
             centerYNorm = centerYNorm,
             ringRadii = ringRadiiOut.copyOf(),
-            ringAlphas = ringAlphasOut.copyOf()
+            ringAlphas = ringAlphasOut.copyOf(),
+            frameTimeSec = frameTimeSec
         )
     }
 
@@ -430,12 +444,15 @@ class VisualizerOverlayPainter {
         fluxHistory[fluxIndex] = flux
         fluxIndex = (fluxIndex + 1) % fluxHistory.size
 
+        if (posMs < lastBeatMs) {
+            lastBeatMs = posMs - 200L
+        }
         val bassNow = (bands[0] * 0.6f + bands[1] * 0.4f) * cfg.sensitivity
-        bassEnergy += (bassNow - bassEnergy) * 0.35f
+        bassEnergy += (bassNow - bassEnergy) * expSmoothFactor(0.35f, dtSec)
 
         val k = 1.9f - cfg.beatSensitivity * 1.15f
         val threshold = mean + std * k + 0.0022f
-        val refractory = (posMs - lastBeatMs) < 150L && posMs >= lastBeatMs
+        val refractory = (posMs - lastBeatMs) < 150L
 
         val hit = isPlaying && flux > threshold && bassNow > 0.10f && !refractory
         if (hit) {
@@ -853,7 +870,8 @@ class VisualizerOverlayPainter {
 
     private fun drawCenterEmblem(c: Canvas, radius: Float, cfg: Config, coverSrc: Bitmap?, col1: Int) {
         if (!cfg.showCenterCover || radius <= 1f) return
-        val custom = centerMedia(cfg)
+        val isCenterGif = cfg.centerImagePath.lowercase(Locale.US).endsWith(".gif")
+        val custom = if (isCenterGif) centerMedia(cfg) else (if (cfg.centerImagePath.isNotEmpty() && coverSrc != null && !coverSrc.isRecycled) coverSrc else centerMedia(cfg))
         if (custom != null && !custom.isRecycled) {
             paint.style = Paint.Style.FILL
             paint.shader = null
@@ -1131,6 +1149,19 @@ class VisualizerOverlayPainter {
         var end = s.length
         while (end > 3 && p.measureText(s.substring(0, end) + ell) > maxW) end--
         return s.substring(0, end) + ell
+    }
+
+    private fun expSmoothFactor(rateAt60: Float, dtSec: Float): Float {
+        val clamped = rateAt60.coerceIn(0f, 0.9999f)
+        return (1f - (1f - clamped).pow(dtSec * 60f)).coerceIn(0f, 1f)
+    }
+
+    private fun deterministicHash(step: Long): Float {
+        var x = step * 0x9E3779B97F4A7C15UL.toLong()
+        x = (x xor (x ushr 30)) * (-0x40A7B892E31B1A47L)
+        x = (x xor (x ushr 27)) * (-0x6B2FB644EC9C6A01L)
+        x = x xor (x ushr 31)
+        return ((x ushr 40) and 0xFFFFFFL).toFloat() / 0x1000000L.toFloat()
     }
 
     private fun sampleSmooth(arr: FloatArray, idx: Float): Float {

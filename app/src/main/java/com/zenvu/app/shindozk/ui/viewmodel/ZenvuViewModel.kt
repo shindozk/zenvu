@@ -272,16 +272,14 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         val st = _uiState.value
         val dur = max(4000L, st.durationMs)
         val s = when {
-            fullTrack -> 0L
             startMs != null -> startMs.coerceIn(0L, max(0L, dur - 450L))
-            else -> st.positionMs.coerceIn(0L, max(0L, dur - 500L))
+            else -> 0L
         }
         val e = when {
-            fullTrack -> dur
             endMs != null -> endMs.coerceIn(s + 450L, dur)
-            else -> min(dur, s + 2500L)
+            else -> dur
         }
-        val clip = EffectClip(type.coerceIn(0, EffectClip.NAMES.lastIndex), s, max(s + 450L, e))
+        val clip = EffectClip(type.coerceIn(0, EffectClip.NAMES.lastIndex), s, max(s + 450L, e), intensity = 0.30f)
         val nextList = st.effectClips.toMutableList().apply { add(clip) }
         updateEffectClips(nextList, selectedIndex = nextList.lastIndex, recordUndo = true)
         soundFx.play(SoundFx.SUCCESS)
@@ -294,9 +292,9 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         val nextList = st.effectClips.toMutableList()
         val added = mutableListOf<EffectClip>()
         for ((type, rawStart, rawEnd) in specs) {
-            val s = (rawStart ?: st.positionMs).coerceIn(0L, max(0L, dur - 450L))
-            val e = (rawEnd ?: min(dur, s + 2500L)).coerceIn(s + 450L, dur)
-            val clip = EffectClip(type.coerceIn(0, EffectClip.NAMES.lastIndex), s, max(s + 450L, e))
+            val s = (rawStart ?: 0L).coerceIn(0L, max(0L, dur - 450L))
+            val e = (rawEnd ?: dur).coerceIn(s + 450L, dur)
+            val clip = EffectClip(type.coerceIn(0, EffectClip.NAMES.lastIndex), s, max(s + 450L, e), intensity = 0.30f)
             nextList.add(clip)
             added.add(clip)
         }
@@ -365,7 +363,7 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         val len = (src.endMs - src.startMs).coerceAtLeast(450L)
         val ns = (startMs ?: src.endMs).coerceIn(0L, max(0L, dur - 450L))
         val ne = min(dur, ns + len)
-        val copy = EffectClip(src.type, ns, max(ns + 450L, ne))
+        val copy = src.copy(startMs = ns, endMs = max(ns + 450L, ne))
         list.add(copy)
         updateEffectClips(list, selectedIndex = list.lastIndex, recordUndo = true)
         soundFx.play(SoundFx.CHIP)
@@ -410,7 +408,7 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
             val next = st.effectClips.toMutableList()
             val oldEnd = clip.endMs
             next[idx] = clip.copy(endMs = pos)
-            next.add(idx + 1, EffectClip(clip.type, pos, oldEnd))
+            next.add(idx + 1, clip.copy(startMs = pos, endMs = oldEnd))
             updateEffectClips(next, selectedIndex = idx + 1, recordUndo = true)
             return true
         }
@@ -1164,7 +1162,23 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         val normalizedLang = com.zenvu.app.shindozk.ui.theme.StudioLanguage.normalizePref(storedLang)
         val effLang = com.zenvu.app.shindozk.ui.theme.StudioLanguage.resolveEffectiveCode(normalizedLang)
         val defaultCreator = com.zenvu.app.shindozk.ui.theme.studioStringsFor(effLang).defaultCreatorName
-        val defaultBio = if (effLang == "pt") "Visualizers GPU em tempo real" else if (effLang == "es") "Visualizadores GPU en tiempo real" else "Real-time GPU visualizers"
+        val defaultBio = when (effLang) {
+            "pt" -> "Visualizers GPU em tempo real"
+            "es" -> "Visualizadores GPU en tiempo real"
+            "fr" -> "Visualiseurs GPU en temps réel"
+            "de" -> "Echtzeit-GPU-Visualisierungen"
+            "it" -> "Visualizzatori GPU in tempo reale"
+            "nl" -> "Realtime GPU-visualisaties"
+            "tr" -> "Gerçek zamanlı GPU görselleştiricileri"
+            "ja" -> "リアルタイム GPU ビジュアライザー"
+            "ko" -> "실시간 GPU 비주얼라이저"
+            "zh" -> "实时 GPU 音频可视化"
+            "ru" -> "GPU-визуализаторы в реальном времени"
+            "ar" -> "مرئيات GPU في الوقت الفعلي"
+            "hi" -> "रियल-टाइम GPU विज़ुअलाइज़र"
+            "id" -> "Visualizer GPU waktu nyata"
+            else -> "Real-time GPU visualizers"
+        }
 
         return ZenvuSettings(
             accentIndex = p.getInt("accent", 0),
@@ -1443,7 +1457,9 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
     fun duplicateProject(proj: ProjectStore.Project) {
         soundFx.play(SoundFx.OPEN)
         val copyProj = ProjectStore.create(ctx, projectList, proj.aspectRatio)
-        copyProj.name = "${proj.name} (cópia)"
+        val effLang = com.zenvu.app.shindozk.ui.theme.StudioLanguage.resolveEffectiveCode(_uiState.value.settings.language)
+        val copyWord = com.zenvu.app.shindozk.ui.theme.studioStringsFor(effLang).home.copySuffix
+        copyProj.name = "${proj.name} ($copyWord)"
         copyProj.trackUri = proj.trackUri
         copyProj.title = proj.title
         copyProj.artist = proj.artist
@@ -1919,20 +1935,21 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         val nextClips = st.effectClips.toMutableList()
         when (comboIndex) {
             0 -> {
-                nextClips.add(EffectClip(EffectClip.ZOOM, pos, max(pos + 600L, spanEnd)))
-                nextClips.add(EffectClip(EffectClip.SHAKE, pos, max(pos + 600L, spanEnd)))
+                nextClips.add(EffectClip(EffectClip.ZOOM, 0L, dur, intensity = 0.30f))
+                nextClips.add(EffectClip(EffectClip.SHAKE, 0L, dur, intensity = 0.30f))
                 val serialized = EffectClip.serialize(nextClips)
                 updateConfig(recordUndo = true) { cfg ->
                     cfg.particlesEnabled = true
                     cfg.particleStyle = Config.PARTICLE_SPARKS
                     cfg.particleBurst = true
+                    cfg.particleDensity = 0.30f
                     cfg.bassShake = true
-                    cfg.shakeStrength = 0.90f
-                    cfg.zoomPunch = 1.0f
+                    cfg.shakeStrength = 0.30f
+                    cfg.zoomPunch = 0.30f
                     cfg.shockwave = true
-                    cfg.shockwaveStrength = 0.95f
+                    cfg.shockwaveStrength = 0.30f
                     cfg.chromaticEnabled = true
-                    cfg.chromaticStrength = 0.65f
+                    cfg.chromaticStrength = 0.30f
                     cfg.beatFlash = true
                     cfg.grainEnabled = false
                     cfg.effectClips = serialized
@@ -1945,34 +1962,36 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
                     cfg.particlesEnabled = true
                     cfg.particleStyle = Config.PARTICLE_BOKEH
                     cfg.particleBurst = false
+                    cfg.particleDensity = 0.30f
                     cfg.bassShake = false
-                    cfg.zoomPunch = 0.25f
+                    cfg.zoomPunch = 0.30f
                     cfg.shockwave = false
                     cfg.chromaticEnabled = false
                     cfg.beatFlash = false
                     cfg.grainEnabled = true
-                    cfg.grainAmount = 0.35f
+                    cfg.grainAmount = 0.30f
                     cfg.effectClips = serialized
                 }
             }
             2 -> {
-                nextClips.add(EffectClip(EffectClip.GLITCH, pos, max(pos + 600L, spanEnd)))
-                nextClips.add(EffectClip(EffectClip.CHROMA, pos, max(pos + 600L, spanEnd)))
+                nextClips.add(EffectClip(EffectClip.GLITCH, 0L, dur, intensity = 0.30f))
+                nextClips.add(EffectClip(EffectClip.CHROMA, 0L, dur, intensity = 0.30f))
                 val serialized = EffectClip.serialize(nextClips)
                 updateConfig(recordUndo = true) { cfg ->
                     cfg.particlesEnabled = true
                     cfg.particleStyle = Config.PARTICLE_STARS
                     cfg.particleBurst = true
+                    cfg.particleDensity = 0.30f
                     cfg.bassShake = true
-                    cfg.shakeStrength = 0.70f
-                    cfg.zoomPunch = 0.80f
+                    cfg.shakeStrength = 0.30f
+                    cfg.zoomPunch = 0.30f
                     cfg.shockwave = true
-                    cfg.shockwaveStrength = 0.80f
+                    cfg.shockwaveStrength = 0.30f
                     cfg.chromaticEnabled = true
-                    cfg.chromaticStrength = 0.95f
+                    cfg.chromaticStrength = 0.30f
                     cfg.beatFlash = false
                     cfg.grainEnabled = true
-                    cfg.grainAmount = 0.25f
+                    cfg.grainAmount = 0.30f
                     cfg.effectClips = serialized
                 }
                 _uiState.update { it.copy(effectClips = nextClips, selectedEffectIndex = nextClips.lastIndex) }
@@ -2045,15 +2064,14 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Effect Clips (CapCut Multi-Track) ---
 
-    fun addEffectClip(type: Int, fullTrack: Boolean = false) {
+    fun addEffectClip(type: Int, fullTrack: Boolean = true) {
         val st = _uiState.value
         val dur = max(4000L, st.durationMs)
-        val pos = st.positionMs.coerceIn(0L, dur - 500L)
-        val start = if (fullTrack) 0L else pos
-        val end = if (fullTrack) dur else min(dur, pos + 2500L)
+        val start = if (fullTrack) 0L else st.positionMs.coerceIn(0L, dur - 500L)
+        val end = dur
 
         val nextList = st.effectClips.toMutableList()
-        nextList.add(EffectClip(type, start, max(start + 450L, end)))
+        nextList.add(EffectClip(type, start, max(start + 450L, end), intensity = 0.30f))
         val serialized = EffectClip.serialize(nextList)
 
         updateConfig(recordUndo = true) { cfg ->
@@ -2091,7 +2109,7 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         val next = st.effectClips.toMutableList()
         val oldEnd = clip.endMs
         next[idx] = clip.copy(endMs = pos)
-        next.add(idx + 1, EffectClip(clip.type, pos, oldEnd))
+        next.add(idx + 1, clip.copy(startMs = pos, endMs = oldEnd))
         updateEffectClips(next, selectedIndex = idx + 1, recordUndo = true)
         soundFx.play(SoundFx.CHIP)
     }
@@ -2106,7 +2124,7 @@ class ZenvuViewModel(application: Application) : AndroidViewModel(application) {
         val newStart = clip.endMs.coerceAtMost(dur - 400L)
         val newEnd = min(dur, newStart + len)
         val next = st.effectClips.toMutableList().apply {
-            add(EffectClip(clip.type, newStart, max(newStart + 400L, newEnd)))
+            add(clip.copy(startMs = newStart, endMs = max(newStart + 400L, newEnd)))
         }
         updateEffectClips(next, selectedIndex = next.lastIndex, recordUndo = true)
         soundFx.play(SoundFx.CHIP)

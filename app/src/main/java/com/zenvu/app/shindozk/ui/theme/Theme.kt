@@ -28,7 +28,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
@@ -333,10 +335,12 @@ fun ZenvuTheme(
 
     val effectiveLang = StudioLanguage.resolveEffectiveCode(languageCode)
     val studioStrings = remember(effectiveLang) { studioStringsFor(effectiveLang) }
+    val layoutDirection = if (StudioLanguage.isRtlCode(effectiveLang)) LayoutDirection.Rtl else LayoutDirection.Ltr
 
     CompositionLocalProvider(
         LocalStudioPalette provides studioPalette,
         LocalStudioStrings provides studioStrings,
+        LocalLayoutDirection provides layoutDirection,
         LocalContentColor provides colorScheme.onBackground
     ) {
         MaterialTheme(

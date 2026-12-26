@@ -212,6 +212,7 @@ fun ContentSettingsModal(
                                 clipIndex = state.selectedEffectIndex,
                                 allClips = state.effectClips,
                                 durationMs = max(8000L, state.durationMs),
+                                playheadMs = state.positionMs,
                                 onEffectClipsChange = onEffectClipsChange,
                                 onSplitEffect = {
                                     onSplitEffect()
@@ -253,6 +254,7 @@ private fun FxClipSettingsBody(
     clipIndex: Int,
     allClips: List<EffectClip>,
     durationMs: Long,
+    playheadMs: Long,
     onEffectClipsChange: (List<EffectClip>, Boolean) -> Unit,
     onSplitEffect: () -> Unit,
     onDuplicateEffect: () -> Unit,
@@ -337,19 +339,85 @@ private fun FxClipSettingsBody(
         }
     }
 
-    OutlinedButton(
-        onClick = {
-            val mut = allClips.toMutableList()
-            if (clipIndex in mut.indices) {
-                mut[clipIndex] = mut[clipIndex].copy(startMs = 0L, endMs = durationMs)
-                onEffectClipsChange(mut, true)
-            }
-        },
+    ModalSlider(
+        label = s.panel.clipIntensityLabel,
+        value = clip.intensity,
+        range = 0.1f..2.0f,
+        valueLabel = "${(clip.intensity * 100f).roundToInt()}%"
+    ) { v ->
+        val mut = allClips.toMutableList()
+        if (clipIndex in mut.indices) {
+            mut[clipIndex] = mut[clipIndex].copy(intensity = v.coerceIn(0.1f, 2.0f))
+            onEffectClipsChange(mut, false)
+        }
+    }
+
+    ModalSlider(
+        label = s.panel.clipFadeLabel,
+        value = clip.fadeMs.toFloat(),
+        range = 0f..1000f,
+        valueLabel = if (clip.fadeMs <= 0L) s.panel.clipFadeAuto else "${clip.fadeMs} ms"
+    ) { v ->
+        val snapped = ((v / 20f).roundToLong() * 20L).coerceIn(0L, 1000L)
+        val mut = allClips.toMutableList()
+        if (clipIndex in mut.indices) {
+            mut[clipIndex] = mut[clipIndex].copy(fadeMs = snapped)
+            onEffectClipsChange(mut, false)
+        }
+    }
+
+    Text(s.panel.clipDurationPresetsLabel, style = MaterialTheme.typography.labelLarge, color = ModalPalette.TextSecondary)
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(46.dp)
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(s.panel.applyFullTrack, color = ModalPalette.TextPrimary)
+        val currentSpan = safeEnd - clip.startMs
+        listOf(500L to "0.5s", 1000L to "1s", 2000L to "2s", 4000L to "4s").forEach { (ms, label) ->
+            ModalChip(label = label, selected = kotlin.math.abs(currentSpan - ms) < 60L) {
+                val mut = allClips.toMutableList()
+                if (clipIndex in mut.indices) {
+                    val ne = (clip.startMs + ms).coerceIn(clip.startMs + 450L, durationMs)
+                    mut[clipIndex] = mut[clipIndex].copy(endMs = ne)
+                    onEffectClipsChange(mut, true)
+                }
+            }
+        }
+    }
+
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = {
+                val mut = allClips.toMutableList()
+                if (clipIndex in mut.indices) {
+                    val span = (safeEnd - clip.startMs).coerceAtLeast(450L)
+                    val ns = playheadMs.coerceIn(0L, (durationMs - 450L).coerceAtLeast(0L))
+                    val ne = (ns + span).coerceIn(ns + 450L, durationMs)
+                    mut[clipIndex] = mut[clipIndex].copy(startMs = ns, endMs = ne)
+                    onEffectClipsChange(mut, true)
+                }
+            },
+            modifier = Modifier
+                .weight(1f)
+                .height(46.dp)
+        ) {
+            Text(s.panel.moveStartToPlayhead, color = ModalPalette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        OutlinedButton(
+            onClick = {
+                val mut = allClips.toMutableList()
+                if (clipIndex in mut.indices) {
+                    mut[clipIndex] = mut[clipIndex].copy(startMs = 0L, endMs = durationMs)
+                    onEffectClipsChange(mut, true)
+                }
+            },
+            modifier = Modifier
+                .weight(1f)
+                .height(46.dp)
+        ) {
+            Text(s.panel.applyFullTrack, color = ModalPalette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 
     Text(s.panel.quickActionsLabel, style = MaterialTheme.typography.labelLarge, color = ModalPalette.TextSecondary)
@@ -360,7 +428,7 @@ private fun FxClipSettingsBody(
         OutlinedButton(onClick = onSplitEffect, modifier = Modifier.weight(1f).height(46.dp)) {
             Icon(Icons.Rounded.ContentCut, null, tint = ModalPalette.Accent, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
-            Text("Split", maxLines = 1, color = ModalPalette.TextPrimary)
+            Text(s.editor.splitLabel, maxLines = 1, color = ModalPalette.TextPrimary)
         }
         OutlinedButton(onClick = onDuplicateEffect, modifier = Modifier.weight(1f).height(46.dp)) {
             Icon(Icons.Rounded.ContentCopy, null, tint = ModalPalette.TextPrimary, modifier = Modifier.size(16.dp))

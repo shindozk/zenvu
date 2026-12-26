@@ -4,34 +4,79 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import java.util.Locale
 
-enum class StudioLanguage(val code: String) {
-    AUTO("auto"),
-    EN("en"),
-    PT("pt"),
-    ES("es");
+enum class StudioLanguage(
+    val code: String,
+    val nativeName: String,
+    val shortBadge: String,
+    val isRtl: Boolean = false
+) {
+    AUTO("auto", "Auto", "AUTO"),
+    EN("en", "English", "EN"),
+    PT("pt", "Português (BR)", "PT"),
+    ES("es", "Español", "ES"),
+    FR("fr", "Français", "FR"),
+    DE("de", "Deutsch", "DE"),
+    IT("it", "Italiano", "IT"),
+    JA("ja", "日本語", "JA"),
+    KO("ko", "한국어", "KO"),
+    ZH("zh", "中文 (简体)", "ZH"),
+    RU("ru", "Русский", "RU"),
+    AR("ar", "العربية", "AR", isRtl = true),
+    HI("hi", "हिन्दी", "HI"),
+    TR("tr", "Türkçe", "TR"),
+    ID("id", "Bahasa Indonesia", "ID"),
+    NL("nl", "Nederlands", "NL");
 
     companion object {
+        val selectableLanguages: List<StudioLanguage> = entries.filter { it != AUTO }
+
+        fun fromCode(code: String?): StudioLanguage {
+            val norm = normalizePref(code)
+            return entries.firstOrNull { it.code == norm } ?: AUTO
+        }
+
         fun normalizePref(raw: String?): String = when (raw?.trim()?.lowercase()) {
-            "pt", "português (br)", "portugues (br)", "pt-br" -> "pt"
+            "pt", "português (br)", "portugues (br)", "pt-br", "pt-pt" -> "pt"
             "es", "español", "espanol" -> "es"
+            "fr", "français", "francais", "french" -> "fr"
+            "de", "deutsch", "german" -> "de"
+            "it", "italiano", "italian" -> "it"
+            "ja", "jp", "日本語", "japanese" -> "ja"
+            "ko", "kr", "한국어", "korean" -> "ko"
+            "zh", "zh-cn", "zh-hans", "中文", "chinese" -> "zh"
+            "ru", "русский", "russian" -> "ru"
+            "ar", "العربية", "arabic" -> "ar"
+            "hi", "हिन्दी", "hindi" -> "hi"
+            "tr", "türkçe", "turkish" -> "tr"
+            "id", "in", "bahasa indonesia", "indonesian" -> "id"
+            "nl", "nederlands", "dutch" -> "nl"
             "en", "english" -> "en"
             else -> "auto"
         }
 
         fun resolveEffectiveCode(prefCode: String?): String {
-            return when (normalizePref(prefCode)) {
+            val norm = normalizePref(prefCode)
+            if (norm != "auto") return norm
+            return when (Locale.getDefault().language.lowercase()) {
                 "pt" -> "pt"
                 "es" -> "es"
-                "en" -> "en"
-                else -> {
-                    when (Locale.getDefault().language.lowercase()) {
-                        "pt" -> "pt"
-                        "es" -> "es"
-                        else -> "en"
-                    }
-                }
+                "fr" -> "fr"
+                "de" -> "de"
+                "it" -> "it"
+                "ja" -> "ja"
+                "ko" -> "ko"
+                "zh" -> "zh"
+                "ru" -> "ru"
+                "ar" -> "ar"
+                "hi" -> "hi"
+                "tr" -> "tr"
+                "id", "in" -> "id"
+                "nl" -> "nl"
+                else -> "en"
             }
         }
+
+        fun isRtlCode(effectiveCode: String): Boolean = effectiveCode == "ar"
     }
 }
 
@@ -72,7 +117,8 @@ data class HomeStrings(
     val rename: String,
     val projectOptionsCd: String,
     val deleteProjectTitle: String = "Delete project?",
-    val deleteProjectMessage: (String) -> String = { n -> "Remove \"$n\" and its AI chat history from this device?" }
+    val deleteProjectMessage: (String) -> String = { n -> "Remove \"$n\" and its AI chat history from this device?" },
+    val copySuffix: String = "copy"
 )
 
 @Immutable
@@ -153,7 +199,10 @@ data class SettingsStrings(
     val resetAllSettingsTitle: String = "Reset all preferences?",
     val resetAllSettingsMsg: String = "Restores theme, preview, export, and editor defaults. Your projects and profile stay untouched.",
     val settingsResetToast: String = "Preferences reset to defaults",
-    val versionBuildLabel: (String, Int) -> String = { v, c -> "Version $v (build $c)" }
+    val versionBuildLabel: (String, Int) -> String = { v, c -> "Version $v (build $c)" },
+    val chooseLanguageTitle: String = "Choose language",
+    val searchLanguagesPlaceholder: String = "Search language…",
+    val changeLanguageAction: String = "Change"
 )
 
 @Immutable
@@ -229,7 +278,10 @@ data class EditorStrings(
     val timelineVisualizerPrefix: (String) -> String,
     val timelineBgLabel: String,
     val timelineBrandLabel: String,
-    val movableAiButtonCd: String
+    val movableAiButtonCd: String,
+    val undoCd: String = "Undo",
+    val redoCd: String = "Redo",
+    val splitLabel: String = "Split"
 )
 
 @Immutable
@@ -387,7 +439,8 @@ data class AiStrings(
     val refreshModelsCd: String,
     val searchModelsPlaceholder: String,
     val enterKeyToFetchModels: String,
-    val modelsFetchFailed: (String) -> String
+    val modelsFetchFailed: (String) -> String,
+    val sendCd: String = "Send"
 )
 
 @Immutable
@@ -419,7 +472,12 @@ data class StudioPanelStrings(
     val defaultChatTitle: String,
     val chatSavedLocally: String,
     val chatHistoryCd: String,
-    val chatActiveBadge: String
+    val chatActiveBadge: String,
+    val clipIntensityLabel: String = "Intensity",
+    val clipFadeLabel: String = "Fade in / out",
+    val clipFadeAuto: String = "Auto",
+    val clipDurationPresetsLabel: String = "Duration presets",
+    val moveStartToPlayhead: String = "Move to playhead"
 )
 
 /**
@@ -710,12 +768,36 @@ data class StudioStrings(
 fun studioStringsFor(effectiveCode: String): StudioStrings = when (effectiveCode) {
     "pt" -> PortugueseStrings
     "es" -> SpanishStrings
+    "fr" -> FrenchStrings
+    "de" -> GermanStrings
+    "it" -> ItalianStrings
+    "nl" -> DutchStrings
+    "tr" -> TurkishStrings
+    "ja" -> JapaneseStrings
+    "ko" -> KoreanStrings
+    "zh" -> ChineseStrings
+    "ru" -> RussianStrings
+    "ar" -> ArabicStrings
+    "hi" -> HindiStrings
+    "id" -> IndonesianStrings
     else -> EnglishStrings
 }
 
 val EnglishStrings: StudioStrings by lazy { buildEnglishStrings() }
 val PortugueseStrings: StudioStrings by lazy { buildPortugueseStrings() }
 val SpanishStrings: StudioStrings by lazy { buildSpanishStrings() }
+val FrenchStrings: StudioStrings by lazy { buildFrenchStrings() }
+val GermanStrings: StudioStrings by lazy { buildGermanStrings() }
+val ItalianStrings: StudioStrings by lazy { buildItalianStrings() }
+val DutchStrings: StudioStrings by lazy { buildDutchStrings() }
+val TurkishStrings: StudioStrings by lazy { buildTurkishStrings() }
+val JapaneseStrings: StudioStrings by lazy { buildJapaneseStrings() }
+val KoreanStrings: StudioStrings by lazy { buildKoreanStrings() }
+val ChineseStrings: StudioStrings by lazy { buildChineseStrings() }
+val RussianStrings: StudioStrings by lazy { buildRussianStrings() }
+val ArabicStrings: StudioStrings by lazy { buildArabicStrings() }
+val HindiStrings: StudioStrings by lazy { buildHindiStrings() }
+val IndonesianStrings: StudioStrings by lazy { buildIndonesianStrings() }
 
 private fun buildEnglishStrings(): StudioStrings = StudioStrings(
     code = "en",
@@ -1026,7 +1108,12 @@ private fun buildEnglishStrings(): StudioStrings = StudioStrings(
         defaultChatTitle = "New conversation",
         chatSavedLocally = "Saved automatically to this project",
         chatHistoryCd = "Chat history",
-        chatActiveBadge = "Active"
+        chatActiveBadge = "Active",
+        clipIntensityLabel = "Intensity",
+        clipFadeLabel = "Fade in / out",
+        clipFadeAuto = "Auto",
+        clipDurationPresetsLabel = "Duration presets",
+        moveStartToPlayhead = "Move to playhead"
     )
 )
 
@@ -1066,7 +1153,8 @@ private fun buildPortugueseStrings(): StudioStrings = StudioStrings(
         rename = "Renomear",
         projectOptionsCd = "Opções do projeto",
         deleteProjectTitle = "Excluir projeto?",
-        deleteProjectMessage = { n -> "Remover \"$n\" e o histórico de chat IA deste aparelho?" }
+        deleteProjectMessage = { n -> "Remover \"$n\" e o histórico de chat IA deste aparelho?" },
+        copySuffix = "cópia"
     ),
     settings = SettingsStrings(
         settingsTitle = "Configurações",
@@ -1144,7 +1232,10 @@ private fun buildPortugueseStrings(): StudioStrings = StudioStrings(
         resetAllSettingsTitle = "Restaurar todas as preferências?",
         resetAllSettingsMsg = "Restaura tema, preview, exportação e padrões do editor. Seus projetos e perfil não serão apagados.",
         settingsResetToast = "Preferências restauradas ao padrão",
-        versionBuildLabel = { v, c -> "Versão $v (build $c)" }
+        versionBuildLabel = { v, c -> "Versão $v (build $c)" },
+        chooseLanguageTitle = "Escolher idioma",
+        searchLanguagesPlaceholder = "Buscar idioma…",
+        changeLanguageAction = "Alterar"
     ),
     profile = ProfileStrings(
         profileTitle = "Perfil",
@@ -1215,7 +1306,10 @@ private fun buildPortugueseStrings(): StudioStrings = StudioStrings(
         timelineVisualizerPrefix = { s -> "Visualizer · $s" },
         timelineBgLabel = "Mídia / Fundo",
         timelineBrandLabel = "Marca d'água / Logo",
-        movableAiButtonCd = "Copiloto Zenvu IA (arraste para mover)"
+        movableAiButtonCd = "Copiloto Zenvu IA (arraste para mover)",
+        undoCd = "Desfazer",
+        redoCd = "Refazer",
+        splitLabel = "Dividir"
     ),
     inspectorVisual = InspectorVisualStrings(
         noAudioLoaded = "Sem áudio carregado",
@@ -1369,7 +1463,8 @@ private fun buildPortugueseStrings(): StudioStrings = StudioStrings(
         refreshModelsCd = "Atualizar modelos",
         searchModelsPlaceholder = "Filtrar modelos por nome ou ID…",
         enterKeyToFetchModels = "Informe a API Key para puxar automaticamente todos os modelos deste provedor.",
-        modelsFetchFailed = { err -> "Não foi possível buscar a lista ($err). Exibindo padrões." }
+        modelsFetchFailed = { err -> "Não foi possível buscar a lista ($err). Exibindo padrões." },
+        sendCd = "Enviar"
     ),
     panel = StudioPanelStrings(
         noneLabel = "Nenhum",
@@ -1399,7 +1494,12 @@ private fun buildPortugueseStrings(): StudioStrings = StudioStrings(
         defaultChatTitle = "Nova conversa",
         chatSavedLocally = "Salvo automaticamente neste projeto",
         chatHistoryCd = "Histórico de chats",
-        chatActiveBadge = "Ativa"
+        chatActiveBadge = "Ativa",
+        clipIntensityLabel = "Intensidade",
+        clipFadeLabel = "Fade entrada / saída",
+        clipFadeAuto = "Auto",
+        clipDurationPresetsLabel = "Durações rápidas",
+        moveStartToPlayhead = "Mover para o cursor"
     )
 )
 
@@ -1439,7 +1539,8 @@ private fun buildSpanishStrings(): StudioStrings {
             rename = "Renombrar",
             projectOptionsCd = "Opciones del proyecto",
             deleteProjectTitle = "¿Eliminar proyecto?",
-            deleteProjectMessage = { n -> "¿Quitar \"$n\" y su historial de chat IA de este dispositivo?" }
+            deleteProjectMessage = { n -> "¿Quitar \"$n\" y su historial de chat IA de este dispositivo?" },
+            copySuffix = "copia"
         ),
         settings = en.settings.copy(
             settingsTitle = "Ajustes",
@@ -1508,7 +1609,10 @@ private fun buildSpanishStrings(): StudioStrings {
             resetAllSettingsTitle = "¿Restablecer preferencias?",
             resetAllSettingsMsg = "Restaura tema, vista previa, exportación y valores iniciales.",
             settingsResetToast = "Preferencias restablecidas",
-            versionBuildLabel = { v, c -> "Versión $v (build $c)" }
+            versionBuildLabel = { v, c -> "Versión $v (build $c)" },
+            chooseLanguageTitle = "Elegir idioma",
+            searchLanguagesPlaceholder = "Buscar idioma…",
+            changeLanguageAction = "Cambiar"
         ),
         profile = en.profile.copy(
             profileTitle = "Perfil",
@@ -1567,7 +1671,10 @@ private fun buildSpanishStrings(): StudioStrings {
             timelineAddText = "+ Añadir texto",
             timelineBgLabel = "Fondo / Media",
             timelineBrandLabel = "Marca de agua / Logo",
-            movableAiButtonCd = "Copiloto Zenvu IA (arrastra para mover)"
+            movableAiButtonCd = "Copiloto Zenvu IA (arrastra para mover)",
+            undoCd = "Deshacer",
+            redoCd = "Rehacer",
+            splitLabel = "Dividir"
         ),
         sheets = en.sheets.copy(
             audioPickerTitle = "Elegir un audio",
@@ -1600,7 +1707,8 @@ private fun buildSpanishStrings(): StudioStrings {
             refreshModelsCd = "Actualizar modelos",
             searchModelsPlaceholder = "Filtrar modelos por nombre o ID…",
             enterKeyToFetchModels = "Ingresa la API Key para cargar automáticamente los modelos disponibles.",
-            modelsFetchFailed = { err -> "No se pudo cargar la lista ($err). Mostrando predeterminados." }
+            modelsFetchFailed = { err -> "No se pudo cargar la lista ($err). Mostrando predeterminados." },
+            sendCd = "Enviar"
         ),
         panel = StudioPanelStrings(
             noneLabel = "Ninguno",
@@ -1630,7 +1738,12 @@ private fun buildSpanishStrings(): StudioStrings {
             defaultChatTitle = "Nueva conversación",
             chatSavedLocally = "Guardado automáticamente en este proyecto",
             chatHistoryCd = "Historial de chats",
-            chatActiveBadge = "Activa"
+            chatActiveBadge = "Activa",
+            clipIntensityLabel = "Intensidad",
+            clipFadeLabel = "Fade entrada / salida",
+            clipFadeAuto = "Auto",
+            clipDurationPresetsLabel = "Duraciones rápidas",
+            moveStartToPlayhead = "Mover al cursor"
         )
     )
 }

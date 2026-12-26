@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Palette
@@ -139,6 +140,7 @@ fun SettingsScreen(
     val projectsBytes = remember(projectCount) { getProjectsStorageBytes() }
 
     var showAiProviderSheet by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
     var confirmClearAiChats by remember { mutableStateOf(false) }
     var confirmResetSettings by remember { mutableStateOf(false) }
 
@@ -149,12 +151,14 @@ fun SettingsScreen(
     }
 
     val normalizedLang = StudioLanguage.normalizePref(settings.language)
+    val selectedLangEnum = StudioLanguage.fromCode(normalizedLang)
     val systemLangTag = remember {
-        when (Locale.getDefault().language.lowercase()) {
-            "pt" -> "PT"
-            "es" -> "ES"
-            else -> "EN"
-        }
+        StudioLanguage.resolveEffectiveCode("auto").uppercase(Locale.ROOT)
+    }
+    val activeLangLabel = if (selectedLangEnum == StudioLanguage.AUTO) {
+        ss.langAutoLabel(systemLangTag)
+    } else {
+        selectedLangEnum.nativeName
     }
 
     val q = query.trim().lowercase()
@@ -370,21 +374,64 @@ fun SettingsScreen(
                         }
 
                         SettingsGroupLabel(ss.studioLanguageLabel)
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = cs.surfaceContainerHigh.copy(alpha = 0.85f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, studio.hairline, RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { showLanguageDialog = true }
+                                .testTag("settings_language_picker_button")
                         ) {
-                            listOf(
-                                "auto" to ss.langAutoLabel(systemLangTag),
-                                "en" to ss.langEnglishLabel,
-                                "pt" to ss.langPortugueseLabel,
-                                "es" to ss.langSpanishLabel
-                            ).forEach { (code, label) ->
-                                FilterChip(
-                                    selected = normalizedLang == code,
-                                    onClick = { onUpdateSettings { it.copy(language = code) } },
-                                    label = { Text(label) }
-                                )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(cs.primary.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Language,
+                                        contentDescription = null,
+                                        tint = cs.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = activeLangLabel,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = cs.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${StudioLanguage.selectableLanguages.size} ${ss.studioLanguageLabel.lowercase()}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = cs.primaryContainer
+                                ) {
+                                    Text(
+                                        text = ss.changeLanguageAction,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = cs.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -934,6 +981,18 @@ fun SettingsScreen(
         )
     }
 
+    if (showLanguageDialog) {
+        LanguagePickerDialog(
+            selectedCode = normalizedLang,
+            systemLangTag = systemLangTag,
+            onSelect = { code ->
+                onUpdateSettings { it.copy(language = code) }
+                showLanguageDialog = false
+            },
+            onDismiss = { showLanguageDialog = false }
+        )
+    }
+
     if (confirmResetSettings) {
         AlertDialog(
             onDismissRequest = { confirmResetSettings = false },
@@ -953,6 +1012,125 @@ fun SettingsScreen(
             }
         )
     }
+}
+
+@Composable
+private fun LanguagePickerDialog(
+    selectedCode: String,
+    systemLangTag: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val s = LocalStudioStrings.current
+    val ss = s.settings
+    val cs = MaterialTheme.colorScheme
+    var search by remember { mutableStateOf("") }
+    val allEntries = remember { listOf(StudioLanguage.AUTO) + StudioLanguage.selectableLanguages }
+    val filtered = remember(search, systemLangTag) {
+        val q = search.trim().lowercase()
+        if (q.isEmpty()) allEntries
+        else allEntries.filter { lang ->
+            val label = if (lang == StudioLanguage.AUTO) ss.langAutoLabel(systemLangTag) else lang.nativeName
+            label.lowercase().contains(q) || lang.code.lowercase().contains(q) || lang.name.lowercase().contains(q)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(Icons.Rounded.Language, contentDescription = null, tint = cs.primary)
+                Text(ss.chooseLanguageTitle, style = MaterialTheme.typography.titleLarge)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    singleLine = true,
+                    placeholder = { Text(ss.searchLanguagesPlaceholder) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(320.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    filtered.forEach { lang ->
+                        val isSelected = selectedCode == lang.code
+                        val label = if (lang == StudioLanguage.AUTO) ss.langAutoLabel(systemLangTag) else lang.nativeName
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSelected) cs.primaryContainer else cs.surfaceContainerHigh.copy(alpha = 0.7f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    if (isSelected) 1.5.dp else 0.8.dp,
+                                    if (isSelected) cs.primary else cs.outlineVariant.copy(alpha = 0.45f),
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onSelect(lang.code) }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isSelected) cs.primary else cs.surfaceContainerHighest
+                                ) {
+                                    Text(
+                                        text = lang.shortBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) cs.onPrimary else cs.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                    )
+                                }
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) cs.onPrimaryContainer else cs.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (isSelected) {
+                                    Icon(
+                                        Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = cs.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(s.close)
+            }
+        }
+    )
 }
 
 @Composable

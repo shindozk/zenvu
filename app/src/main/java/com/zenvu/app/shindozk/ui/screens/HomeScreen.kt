@@ -157,7 +157,7 @@ fun HomeScreen(
                                     ) {
                                         Image(
                                             painter = painterResource(R.drawable.logo_zenvu),
-                                            contentDescription = "Logo Zenvu",
+                                            contentDescription = stringResource(R.string.app_name),
                                             modifier = Modifier
                                                 .size(26.dp)
                                                 .clip(CircleShape)

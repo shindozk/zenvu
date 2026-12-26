@@ -12,7 +12,7 @@ data class Config(
     var secondaryColor: Int = PALETTE_SECONDARY[0],
     var bgColor: Int = PALETTE_BG[0],
     var glowEnabled: Boolean = true,
-    var glowStrength: Float = 0.75f,
+    var glowStrength: Float = 0.30f,
     var sensitivity: Float = 1.0f,
     var barThickness: Float = 1.0f,
     var smoothing: Float = 0.72f,
@@ -23,17 +23,17 @@ data class Config(
 
     // Batida / Shake / Chromatic
     var bassShake: Boolean = true,
-    var shakeStrength: Float = 0.65f,
-    var zoomPunch: Float = 0.70f,
+    var shakeStrength: Float = 0.30f,
+    var zoomPunch: Float = 0.30f,
     var chromaticEnabled: Boolean = true,
-    var chromaticStrength: Float = 0.55f,
+    var chromaticStrength: Float = 0.30f,
     var beatFlash: Boolean = false,
     var beatSensitivity: Float = 0.60f,
 
     // Partículas
     var particlesEnabled: Boolean = true,
     var particleStyle: Int = PARTICLE_SPARKS,
-    var particleDensity: Float = 0.70f,
+    var particleDensity: Float = 0.30f,
     var particleSpeed: Float = 1.0f,
     var particleBurst: Boolean = true,
 
@@ -81,10 +81,10 @@ data class Config(
 
     // Efeitos de batida e textura
     var shockwave: Boolean = true,
-    var shockwaveStrength: Float = 0.75f,
+    var shockwaveStrength: Float = 0.30f,
     var colorOnBeat: Boolean = true,
     var grainEnabled: Boolean = false,
-    var grainAmount: Float = 0.25f,
+    var grainAmount: Float = 0.30f,
     var textBeat: Boolean = true,
 
     // Clipes de efeito na linha do tempo ("tipo,início,fim;...")

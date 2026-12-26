@@ -299,7 +299,7 @@ class GlSceneRenderer {
         GLES30.glUniform1f(bgUDim, if (hasBgTex) cfg.bgDim.coerceIn(0f, 0.92f) else 0f)
         GLES30.glUniform1f(bgUVignette, cfg.vignette)
         GLES30.glUniform1i(bgUAnimBg, if (cfg.animatedBg) 1 else 0)
-        GLES30.glUniform1f(bgUTime, uniforms.animTime)
+        GLES30.glUniform1f(bgUTime, uniforms.frameTimeSec)
         GLES30.glUniform1f(bgUBass, uniforms.bassEnergy)
         GLES30.glUniform1f(bgUPulse, uniforms.pulse)
 
@@ -318,7 +318,7 @@ class GlSceneRenderer {
                 h = h,
                 cfg = cfg,
                 dt = if (dtSec <= 0f || dtSec > 0.1f) 1f / 60f else dtSec,
-                animTime = uniforms.animTime,
+                animTime = uniforms.frameTimeSec,
                 bassEnergy = uniforms.bassEnergy,
                 pulse = uniforms.pulse,
                 highBand = uniforms.highBand,
@@ -348,7 +348,7 @@ class GlSceneRenderer {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneTex)
         GLES30.glUniform1i(postUTex, 0)
         GLES30.glUniform1f(postUAspect, w / max(1, h).toFloat())
-        GLES30.glUniform1f(postUTime, uniforms.animTime)
+        GLES30.glUniform1f(postUTime, uniforms.frameTimeSec)
         GLES30.glUniform2f(postUShake, uniforms.txNorm, uniforms.tyNorm)
         GLES30.glUniform1f(postUTiltRad, (uniforms.tiltDeg * PI / 180.0).toFloat())
         GLES30.glUniform1f(postUZoom, uniforms.zoomFactor)
@@ -670,7 +670,7 @@ class GlSceneRenderer {
                 }
 
                 if (uFlash > 0.005) {
-                    col = mix(col, vec3(1.0), clamp(uFlash, 0.0, 0.4));
+                    col = mix(col, vec3(1.0), clamp(uFlash, 0.0, 0.48));
                 }
 
                 if (uGrain > 0.01) {
