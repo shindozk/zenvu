@@ -1080,50 +1080,129 @@ private fun RichMarkdownBlock(
     mutedColor: Color,
     accentColor: Color
 ) {
-    val lines = remember(markdown) { markdown.trimEnd().lines() }
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        lines.forEach { rawLine ->
-            val trimmed = rawLine.trim()
-            when {
-                trimmed.isEmpty() -> Spacer(Modifier.height(3.dp))
-                trimmed.startsWith("### ") || trimmed.startsWith("## ") || trimmed.startsWith("# ") -> {
-                    val heading = trimmed.trimStart('#').trim()
-                    Text(
-                        text = parseInlineMarkdown(heading, textColor, accentColor),
-                        style = MaterialTheme.typography.titleSmall.copy(lineHeight = 20.sp),
-                        fontWeight = FontWeight.SemiBold,
-                        color = textColor,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val blocks = remember(markdown) {
+            val res = mutableListOf<Any>() // String for normal line, List<List<String>> for table
+            val lines = markdown.trimEnd().lines()
+            var currentTable = mutableListOf<List<String>>()
+
+            fun flush() {
+                if (currentTable.isNotEmpty()) {
+                    res.add(currentTable.toList())
+                    currentTable.clear()
                 }
-                trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("• ") -> {
-                    val body = trimmed.drop(2).trim()
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top,
-                        modifier = Modifier.padding(start = 2.dp)
-                    ) {
-                        Box(
+            }
+
+            for (rawLine in lines) {
+                val trimmed = rawLine.trim()
+                if (trimmed.startsWith("|") && trimmed.endsWith("|")) {
+                    if (!trimmed.contains("---")) {
+                        val cols = trimmed.split("|").filter { it.isNotBlank() }
+                        if (cols.isNotEmpty()) currentTable.add(cols)
+                    }
+                } else {
+                    flush()
+                    res.add(rawLine)
+                }
+            }
+            flush()
+            res
+        }
+
+        blocks.forEach { block ->
+            when (block) {
+                is List<*> -> {
+                    @Suppress("UNCHECKED_CAST")
+                    val table = block as List<List<String>>
+                    if (table.isNotEmpty()) {
+                        val header = table.first()
+                        val data = if (table.size > 1) table.drop(1) else emptyList()
+                        Column(
                             modifier = Modifier
-                                .padding(top = 8.dp)
-                                .size(4.5.dp)
-                                .clip(CircleShape)
-                                .background(accentColor.copy(alpha = 0.85f))
-                        )
-                        Text(
-                            text = parseInlineMarkdown(body, mutedColor, accentColor),
-                            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-                            color = mutedColor,
-                            modifier = Modifier.weight(1f)
-                        )
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(AiSurface.Elevated)
+                                .border(0.5.dp, AiSurface.Hairline, RoundedCornerShape(12.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                header.forEach { col ->
+                                    Text(
+                                        text = parseInlineMarkdown(col.trim(), textColor, accentColor),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = accentColor,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = AiSurface.Hairline, thickness = 0.5.dp)
+                            data.forEach { row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    row.forEach { cell ->
+                                        Text(
+                                            text = parseInlineMarkdown(cell.trim(), mutedColor, accentColor),
+                                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                                            color = mutedColor,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                else -> {
-                    Text(
-                        text = parseInlineMarkdown(trimmed, textColor, accentColor),
-                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp),
-                        color = textColor
-                    )
+                is String -> {
+                    val trimmed = block.trim()
+                    when {
+                        trimmed.isEmpty() -> Spacer(Modifier.height(3.dp))
+                        trimmed.startsWith("### ") || trimmed.startsWith("## ") || trimmed.startsWith("# ") -> {
+                            val heading = trimmed.trimStart('#').trim()
+                            Text(
+                                text = parseInlineMarkdown(heading, textColor, accentColor),
+                                style = MaterialTheme.typography.titleSmall.copy(lineHeight = 20.sp),
+                                fontWeight = FontWeight.SemiBold,
+                                color = textColor,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                        trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("• ") -> {
+                            val body = trimmed.drop(2).trim()
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Top,
+                                modifier = Modifier.padding(start = 2.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 8.dp)
+                                        .size(4.5.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor.copy(alpha = 0.85f))
+                                )
+                                Text(
+                                    text = parseInlineMarkdown(body, mutedColor, accentColor),
+                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                                    color = mutedColor,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        else -> {
+                            Text(
+                                text = parseInlineMarkdown(trimmed, textColor, accentColor),
+                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp),
+                                color = textColor
+                            )
+                        }
+                    }
                 }
             }
         }
